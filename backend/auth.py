@@ -1,7 +1,8 @@
 import asyncio
+import base64
 import hashlib
 import hmac
-import html
+import logging
 import secrets
 import time
 from email.message import EmailMessage
@@ -22,6 +23,8 @@ from .db import (
     session_factory,
 )
 
+
+logger = logging.getLogger(__name__)
 
 SESSION_COOKIE_NAME = "upi_shield_session"
 SESSION_TTL = timedelta(days=7)
@@ -69,27 +72,33 @@ def _hash_session_token(token: str) -> str:
 
 def _send_email(to_email: str, subject: str, body: str) -> None:
     settings = get_settings()
-    if settings.email_provider == "brevo":
-        if not settings.brevo_api_key:
-            raise RuntimeError("BREVO_API_KEY must be configured")
-        if not settings.report_from_email:
-            raise RuntimeError("REPORT_FROM_EMAIL must be configured")
-
-        payload = {
-            "sender": {"name": "UPI Shield", "email": settings.report_from_email},
-            "to": [{"email": to_email}],
-            "subject": subject,
-            "textContent": body,
-            "htmlContent": f"<pre>{html.escape(body)}</pre>",
+    if settings.email_provider == "gmail_api":
+        required_settings = {
+            "GMAIL_CLIENT_ID": settings.gmail_client_id,
+            "GMAIL_CLIENT_SECRET": settings.gmail_client_secret,
+            "GMAIL_REFRESH_TOKEN": settings.gmail_refresh_token,
+            "REPORT_FROM_EMAIL": settings.report_from_email,
         }
+        missing_settings = [
+            name for name, value in required_settings.items() if not value.strip()
+        ]
+        if missing_settings:
+            raise RuntimeError(
+                f"{', '.join(missing_settings)} must be configured"
+            )
+
         try:
-            response = httpx.post(
-                "https://api.brevo.com/v3/smtp/email",
-                headers={"api-key": settings.brevo_api_key},
-                json=payload,
+            token_response = httpx.post(
+                "https://oauth2.googleapis.com/token",
+                data={
+                    "client_id": settings.gmail_client_id,
+                    "client_secret": settings.gmail_client_secret,
+                    "refresh_token": settings.gmail_refresh_token,
+                    "grant_type": "refresh_token",
+                },
                 timeout=15,
             )
-            response.raise_for_status()
+            token_response.raise_for_status()
         except httpx.HTTPError as error:
             status_code = (
                 error.response.status_code
@@ -97,9 +106,58 @@ def _send_email(to_email: str, subject: str, body: str) -> None:
                 else None
             )
             detail = (
-                f"Brevo email API returned HTTP {status_code}"
+                f"Google OAuth token request returned HTTP {status_code}"
                 if status_code is not None
-                else "Brevo email API request failed"
+                else "Google OAuth token request failed"
+            )
+            raise RuntimeError(detail) from error
+
+        try:
+            token_payload = token_response.json()
+        except ValueError as error:
+            raise RuntimeError(
+                "Google OAuth token response was not valid JSON"
+            ) from error
+        access_token = (
+            token_payload.get("access_token")
+            if isinstance(token_payload, dict)
+            else None
+        )
+        if not isinstance(access_token, str) or not access_token:
+            raise RuntimeError(
+                "Google OAuth token response did not include an access token"
+            )
+
+        message = EmailMessage()
+        message["From"] = formataddr(("UPI Shield", settings.report_from_email))
+        message["To"] = to_email
+        message["Subject"] = subject
+        message.set_content(body)
+        raw_message = base64.urlsafe_b64encode(message.as_bytes()).decode("ascii")
+        raw_message = raw_message.rstrip("=")
+
+        try:
+            response = httpx.post(
+                "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
+                headers={"Authorization": f"Bearer {access_token}"},
+                json={"raw": raw_message},
+                timeout=15,
+            )
+            response.raise_for_status()
+            logger.info(
+                "Gmail API accepted email request (HTTP %s)",
+                response.status_code,
+            )
+        except httpx.HTTPError as error:
+            status_code = (
+                error.response.status_code
+                if isinstance(error, httpx.HTTPStatusError)
+                else None
+            )
+            detail = (
+                f"Gmail API email request returned HTTP {status_code}"
+                if status_code is not None
+                else "Gmail API email request failed"
             )
             raise RuntimeError(detail) from error
         return
@@ -120,6 +178,7 @@ def _send_email(to_email: str, subject: str, body: str) -> None:
         if settings.smtp_username:
             client.login(settings.smtp_username, settings.smtp_password)
         client.send_message(message)
+        logger.info("SMTP server accepted email request")
 
 
 async def send_email(to_email: str, subject: str, body: str) -> None:

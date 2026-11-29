@@ -17,8 +17,10 @@ class Settings(BaseSettings):
     smtp_password: str = ""
     smtp_starttls: bool = False
     smtp_use_ssl: bool = False
-    email_provider: Literal["smtp", "brevo"] = "smtp"
-    brevo_api_key: str = ""
+    email_provider: Literal["smtp", "gmail_api"] = "smtp"
+    gmail_client_id: str = ""
+    gmail_client_secret: str = ""
+    gmail_refresh_token: str = ""
     report_from_email: str = "alerts@example.com"
     admin_api_key: str = ""
     admin_emails: str = ""

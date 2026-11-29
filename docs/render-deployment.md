@@ -18,18 +18,28 @@ Set these environment variables in the `upi-shield-api` service:
 
 - `FRONTEND_ORIGINS`: exact HTTPS origin of the deployed Next.js dashboard
 - `BROWSER_EXTENSION_ORIGINS`: comma-separated extension origins, if used
-- `EMAIL_PROVIDER`: `brevo` on Render Free; use `smtp` only where outbound SMTP is allowed
-- `BREVO_API_KEY`: Brevo API key (keep it secret)
-- `REPORT_FROM_EMAIL`: verified sender address
+- `EMAIL_PROVIDER`: `gmail_api` on Render Free
+- `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN`: Google OAuth credentials (keep them secret)
+- `REPORT_FROM_EMAIL`: Gmail address authorized for sending
 - `ADMIN_EMAILS`: comma-separated verified admin addresses
 
-Render Free instances block outbound SMTP ports `25`, `465`, and `587`. For
-Brevo, create an API key, verify the sender address in Brevo, and set
-`EMAIL_PROVIDER=brevo`, `BREVO_API_KEY`, and `REPORT_FROM_EMAIL`. The API sends
-through Brevo's HTTPS endpoint over port `443`. Do not use the Brevo SMTP key
-or Gmail App Password as `BREVO_API_KEY`.
+Enable the Gmail API in Google Cloud, configure the OAuth consent screen, and
+create a Web application OAuth client with
+`http://127.0.0.1:8765/callback` as an authorized redirect URI. If the OAuth app
+is in Testing mode, add the sender mailbox under Google Auth Platform → Audience
+→ Test users. Run `python scripts\gmail_oauth_setup.py`, enter the downloaded
+client JSON path, and authorize the sending Gmail account in the browser. The
+helper listens only on localhost and exchanges the authorization code directly
+with Google; do not use OAuth Playground. It saves the environment values to
+`~/upi-shield-gmail-api.env` without printing secrets. Copy them privately into
+Render's environment settings, then delete the local file and downloaded JSON.
+Set `REPORT_FROM_EMAIL` to the authorized Gmail address or its “Send mail as”
+alias. Store all OAuth credentials in Render's environment settings, never in
+the repository. If the OAuth app is left in Testing mode, Gmail-scope refresh
+tokens can expire after seven days; publish the app as required for ongoing use.
 
-For local development or a paid host that permits SMTP, set
+The API uses the Gmail HTTPS API, so it works on Render Free without SMTP
+ports. For local development or a paid host that permits SMTP, set
 `EMAIL_PROVIDER=smtp` and configure `SMTP_HOST`, `SMTP_PORT`,
 `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_STARTTLS`, and `SMTP_USE_SSL`.
 
@@ -64,7 +74,7 @@ redeploy the website.
 
 ## Password reset
 
-Forgot-password emails require a working SMTP provider. The reset endpoint
+Forgot-password emails require a working email provider. The reset endpoint
 returns a privacy-preserving generic response, but a real account receives an
 email containing a one-time reset link or code. Open the web reset page on the
 deployed dashboard; in the Android app, enter the one-time code from the email.

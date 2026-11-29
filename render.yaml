@@ -14,21 +14,13 @@ services:
         sync: false
       - key: BROWSER_EXTENSION_ORIGINS
         sync: false
-      - key: SMTP_HOST
-        sync: false
-      - key: SMTP_PORT
-        sync: false
-      - key: SMTP_USERNAME
-        sync: false
-      - key: SMTP_PASSWORD
-        sync: false
-      - key: SMTP_STARTTLS
-        value: "true"
-      - key: SMTP_USE_SSL
-        value: "false"
       - key: EMAIL_PROVIDER
-        value: brevo
-      - key: BREVO_API_KEY
+        value: gmail_api
+      - key: GMAIL_CLIENT_ID
+        sync: false
+      - key: GMAIL_CLIENT_SECRET
+        sync: false
+      - key: GMAIL_REFRESH_TOKEN
         sync: false
       - key: REPORT_FROM_EMAIL
         sync: false
