@@ -651,51 +651,50 @@ async def reset_password(credentials: PasswordResetCompletion) -> dict:
     }
 
 
+async def _send_confirmation_email_if_needed(email: str) -> None:
+    user = await find_analyst_by_email(email)
+    if user is None or user.is_verified:
+        return
+
+    token = await issue_verification_token(
+        user,
+        minimum_interval_seconds=60,
+    )
+    if token is None:
+        return
+    if not FRONTEND_ORIGINS:
+        raise HTTPException(
+            status_code=503,
+            detail="Configure FRONTEND_ORIGINS before sending verification email",
+        )
+
+    verification_url = f"{FRONTEND_ORIGINS[0]}/login?token={quote(token)}"
+    try:
+        await send_email(
+            user.email,
+            "Confirm your UPI Shield account",
+            (
+                f"Hello {user.full_name},\n\n"
+                "Use this link to confirm your analyst account:\n"
+                f"{verification_url}\n\n"
+                "This link expires in 24 hours."
+            ),
+        )
+    except (OSError, RuntimeError, smtplib.SMTPException) as error:
+        logger.exception("Confirmation email resend failed")
+        raise HTTPException(
+            status_code=503,
+            detail="Confirmation email could not be sent. Check the email provider configuration.",
+        ) from error
+
+
 @app.post("/auth/resend-verification", status_code=202)
 async def resend_verification(
     credentials: ResendVerificationRequest,
     request: Request,
 ) -> dict:
     require_frontend_origin(request)
-    async with session_factory() as session:
-        result = await session.execute(
-            select(AnalystUser).where(AnalystUser.email == credentials.email)
-        )
-        user = result.scalar_one_or_none()
-
-    if user is not None and not user.is_verified:
-        token = await issue_verification_token(
-            user,
-            minimum_interval_seconds=60,
-        )
-        if token is not None:
-            verification_url = (
-                f"{FRONTEND_ORIGINS[0]}/login?token={quote(token)}"
-                if FRONTEND_ORIGINS
-                else ""
-            )
-            if not verification_url:
-                raise HTTPException(
-                    status_code=503,
-                    detail="Configure FRONTEND_ORIGINS before sending verification email",
-                )
-            try:
-                await send_email(
-                    user.email,
-                    "Confirm your UPI Shield account",
-                    (
-                        f"Hello {user.full_name},\n\n"
-                        "Use this link to confirm your analyst account:\n"
-                        f"{verification_url}\n\n"
-                        "This link expires in 24 hours."
-                    ),
-                )
-            except (OSError, RuntimeError, smtplib.SMTPException) as error:
-                logger.exception("Confirmation email resend failed")
-                raise HTTPException(
-                    status_code=503,
-                    detail="Confirmation email could not be sent. Check the email provider configuration.",
-                ) from error
+    await _send_confirmation_email_if_needed(credentials.email)
 
     return {
         "message": (
@@ -717,6 +716,7 @@ async def login(
             credentials.password,
         )
     except PermissionError as error:
+        await _send_confirmation_email_if_needed(credentials.email)
         raise HTTPException(status_code=403, detail=str(error)) from error
     if user is None:
         await save_activity_event("login_failed")
@@ -774,6 +774,7 @@ async def mobile_login(
             credentials.password,
         )
     except PermissionError as error:
+        await _send_confirmation_email_if_needed(credentials.email)
         raise HTTPException(status_code=403, detail=str(error)) from error
     if user is None:
         await save_activity_event("login_failed")

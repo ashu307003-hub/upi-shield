@@ -710,10 +710,16 @@ class AuthenticationRouteTests(unittest.TestCase):
         find_user.assert_awaited_once_with("valid-session")
 
     def test_login_rejects_unverified_accounts(self):
-        with patch(
-            "backend.main.authenticate_analyst",
-            new_callable=AsyncMock,
-            side_effect=PermissionError("Confirm your email address before signing in"),
+        with (
+            patch(
+                "backend.main.authenticate_analyst",
+                new_callable=AsyncMock,
+                side_effect=PermissionError("Confirm your email address before signing in"),
+            ),
+            patch(
+                "backend.main._send_confirmation_email_if_needed",
+                new_callable=AsyncMock,
+            ) as send_confirmation,
         ):
             response = self.client.post(
                 "/auth/login",
@@ -729,6 +735,68 @@ class AuthenticationRouteTests(unittest.TestCase):
         self.assertEqual(
             response.json()["detail"],
             "Confirm your email address before signing in",
+        )
+        send_confirmation.assert_awaited_once_with("analyst@example.com")
+
+    def test_mobile_login_resends_confirmation_for_unverified_accounts(self):
+        with (
+            patch(
+                "backend.main.authenticate_analyst",
+                new_callable=AsyncMock,
+                side_effect=PermissionError("Confirm your email address before signing in"),
+            ),
+            patch(
+                "backend.main._send_confirmation_email_if_needed",
+                new_callable=AsyncMock,
+            ) as send_confirmation,
+        ):
+            response = self.client.post(
+                "/mobile/auth/login",
+                json={
+                    "email": "analyst@example.com",
+                    "password": "a-strong-password",
+                    "account_type": "professional",
+                },
+            )
+
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(
+            response.json()["detail"],
+            "Confirm your email address before signing in",
+        )
+        send_confirmation.assert_awaited_once_with("analyst@example.com")
+
+    def test_resend_confirmation_sends_email_for_unverified_account(self):
+        user = SimpleNamespace(
+            email="analyst@example.com",
+            full_name="Analyst One",
+            is_verified=False,
+        )
+        with (
+            patch("backend.main.FRONTEND_ORIGINS", ("http://localhost:3000",)),
+            patch(
+                "backend.main.find_analyst_by_email",
+                new_callable=AsyncMock,
+                return_value=user,
+            ),
+            patch(
+                "backend.main.issue_verification_token",
+                new_callable=AsyncMock,
+                return_value="verification-token",
+            ),
+            patch("backend.main.send_email", new_callable=AsyncMock) as send_email,
+        ):
+            response = self.client.post(
+                "/auth/resend-verification",
+                headers={"Origin": "http://localhost:3000"},
+                json={"email": "analyst@example.com"},
+            )
+
+        self.assertEqual(response.status_code, 202)
+        send_email.assert_awaited_once()
+        self.assertIn(
+            "http://localhost:3000/login?token=verification-token",
+            send_email.await_args.args[2],
         )
 
     def test_confirmation_token_activates_account(self):
