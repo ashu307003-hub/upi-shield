@@ -2,34 +2,14 @@ import Head from "next/head";
 import Link from "next/link";
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/router";
-import { Analyst, useAuth } from "./_app";
-
-const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
-
-type AuthResponse = {
-  user: Analyst;
-};
-
-function formatApiDetail(detail: unknown): string | null {
-  if (typeof detail === "string") return detail;
-  if (!Array.isArray(detail)) return null;
-
-  const messages = detail.flatMap((item: unknown) => {
-    if (typeof item !== "object" || item === null || !("msg" in item)) {
-      return [];
-    }
-    const message = item.msg;
-    if (typeof message !== "string") return [];
-    const location =
-      "loc" in item && Array.isArray(item.loc)
-        ? item.loc
-            .filter((part: unknown): part is string => typeof part === "string")
-            .join(".")
-        : "";
-    return [location ? `${location}: ${message}` : message];
-  });
-  return messages.length > 0 ? messages.join("; ") : null;
-}
+import { useAuth } from "../lib/auth-context";
+import {
+  authApi,
+  type AuthenticatedResponse,
+  type AuthResponse,
+  type MfaChallengeResponse,
+} from "../lib/api/auth";
+import { ApiError } from "../lib/api/client";
 
 export default function Login() {
   const router = useRouter();
@@ -64,27 +44,25 @@ export default function Login() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [resendAvailable, setResendAvailable] = useState(false);
+  const [mfaChallenge, setMfaChallenge] =
+    useState<MfaChallengeResponse | null>(null);
+  const [mfaCode, setMfaCode] = useState("");
+  const [mfaRecoveryCodes, setMfaRecoveryCodes] = useState<string[]>([]);
+  const [mfaAcknowledgementToken, setMfaAcknowledgementToken] = useState("");
+  const [recoveryCodesSaved, setRecoveryCodesSaved] = useState(false);
+
+  useEffect(() => {
+    if (router.isReady && router.query.mode === "register") {
+      setIsRegistering(true);
+    }
+  }, [router.isReady, router.query.mode]);
 
   useEffect(() => {
     if (!router.isReady || typeof router.query.token !== "string") return;
     let active = true;
     setVerificationLoading(true);
-    fetch(`${API}/auth/verify`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ token: router.query.token }),
-    })
-      .then(async (response) => {
-        const payload = await response.json();
-        if (!response.ok) {
-          throw new Error(
-            typeof payload.detail === "string"
-              ? payload.detail
-              : `Email confirmation failed (${response.status})`
-          );
-        }
-        return payload;
-      })
+    authApi
+      .verifyEmail(router.query.token)
       .then(() => {
         if (!active) return;
         setVerificationComplete(true);
@@ -137,10 +115,7 @@ export default function Login() {
 
     setLoading(true);
     try {
-      const options: RequestInit = {
-        method: "POST",
-        credentials: "include",
-      };
+      let result: AuthResponse | null = null;
       if (isRegistering) {
         const formData = new FormData();
         formData.append("full_name", fullName);
@@ -168,58 +143,47 @@ export default function Login() {
           formData.append(field, profileDetails[field])
         );
         if (studentIdCard) formData.append("student_id_card", studentIdCard);
-        options.body = formData;
+        await authApi.register(formData);
       } else {
-        options.headers = { "Content-Type": "application/json" };
-        options.body = JSON.stringify({ account_type: accountType, email, password });
+        result = await authApi.login(accountType, email, password);
       }
 
-      const response = await fetch(
-        `${API}/auth/${isRegistering ? "register" : "login"}`,
-        options
-      );
-      const payload = await response.json();
-      if (!response.ok) {
-        if (
-          isRegistering &&
-          response.status === 503 &&
-          typeof payload.detail === "string" &&
-          payload.detail.includes("account was created")
-        ) {
-          setVerificationPending(true);
-          setResendAvailable(true);
-          setError(payload.detail);
-          return;
-        }
-        if (isRegistering && response.status === 409) {
-          setResendAvailable(true);
-          throw new Error(
-            "That email already has an account. If it is not verified yet, resend its confirmation email."
-          );
-        }
-        throw new Error(
-          formatApiDetail(payload.detail) ??
-            `Could not ${isRegistering ? "create account" : "sign in"} (${response.status})`
-        );
-      }
-
-      const result = payload as AuthResponse;
       if (isRegistering) {
         setVerificationPending(true);
         setResendAvailable(false);
         setError("");
         return;
       }
-      setUser(result.user);
-      const requestedPath = router.query.next;
-      const next =
-        typeof requestedPath === "string" &&
-        requestedPath.startsWith("/") &&
-        !requestedPath.startsWith("//")
-          ? requestedPath
-          : "/";
-      await router.replace(next);
-    } catch (submitError) {
+      if (!result) {
+        throw new Error("The sign-in response was incomplete.");
+      }
+      if ("mfa_required" in result || "mfa_setup_required" in result) {
+        setMfaChallenge(result);
+        setMfaCode("");
+        setPassword("");
+        return;
+      }
+      await finishLogin(result);
+    } catch (submitError: unknown) {
+      if (isRegistering && submitError instanceof ApiError) {
+        if (
+          submitError.status === 503 &&
+          typeof submitError.detail === "string" &&
+          submitError.detail.includes("account was created")
+        ) {
+          setVerificationPending(true);
+          setResendAvailable(true);
+          setError(submitError.message);
+          return;
+        }
+        if (submitError.status === 409) {
+          setResendAvailable(true);
+          setError(
+            "That email already has an account. If it is not verified yet, resend its confirmation email."
+          );
+          return;
+        }
+      }
       setError(
         submitError instanceof Error
           ? submitError.message
@@ -230,19 +194,77 @@ export default function Login() {
     }
   }
 
+  async function finishLogin(result: AuthenticatedResponse) {
+    setMfaChallenge(null);
+    setMfaRecoveryCodes([]);
+    setMfaAcknowledgementToken("");
+    setUser(result.user);
+    const requestedPath = router.query.next;
+    const next =
+      typeof requestedPath === "string" &&
+      requestedPath.startsWith("/") &&
+      !requestedPath.startsWith("//")
+        ? requestedPath
+        : "/";
+    await router.replace(next);
+  }
+
+  async function completeMfa(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!mfaChallenge) return;
+
+    setError("");
+    setLoading(true);
+    try {
+      const result = await authApi.completeMfa(
+        mfaChallenge.challenge_token,
+        mfaCode.trim()
+      );
+      if ("setup_complete" in result) {
+        setMfaRecoveryCodes(result.recovery_codes);
+        setMfaAcknowledgementToken(result.acknowledgement_token);
+        setMfaChallenge(null);
+        setMfaCode("");
+        setRecoveryCodesSaved(false);
+        return;
+      }
+      await finishLogin(result);
+    } catch (mfaError: unknown) {
+      setError(
+        mfaError instanceof Error
+          ? mfaError.message
+          : "Could not verify your authentication code."
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function confirmMfaSetup() {
+    setError("");
+    setLoading(true);
+    try {
+      const result = await authApi.confirmMfa(mfaAcknowledgementToken);
+      setMfaRecoveryCodes([]);
+      setMfaAcknowledgementToken("");
+      setRecoveryCodesSaved(false);
+      await finishLogin(result);
+    } catch (mfaError: unknown) {
+      setError(
+        mfaError instanceof Error
+          ? mfaError.message
+          : "Could not finish multi-factor setup."
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
   async function resendConfirmation() {
     setError("");
     setLoading(true);
     try {
-      const response = await fetch(`${API}/auth/resend-verification`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email }),
-      });
-      const payload = await response.json();
-      if (!response.ok) {
-        throw new Error(payload.detail ?? `Request failed (${response.status})`);
-      }
+      const payload = await authApi.resendVerification(email);
       setError(payload.message ?? "Check your email for a confirmation link.");
       setVerificationPending(true);
       setResendAvailable(false);
@@ -263,26 +285,15 @@ export default function Login() {
     setResetRequestSent(false);
     setLoading(true);
     try {
-      const response = await fetch(`${API}/auth/forgot-password`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email }),
-      });
-      const payload = await response.json();
-      if (!response.ok) {
-        throw new Error(
-          response.status === 404
-            ? "Password reset is not available on the configured API yet. Update the backend deployment and try again."
-            : formatApiDetail(payload.detail) ??
-                `Password reset request failed (${response.status})`
-        );
-      }
+      await authApi.requestPasswordReset(email);
       setResetRequestSent(true);
-    } catch (requestError) {
+    } catch (requestError: unknown) {
       setError(
-        requestError instanceof Error
-          ? requestError.message
-          : "Could not request a password reset."
+        requestError instanceof ApiError && requestError.status === 404
+          ? "Password reset is not available on the configured API yet. Update the backend deployment and try again."
+          : requestError instanceof Error
+            ? requestError.message
+            : "Could not request a password reset."
       );
     } finally {
       setLoading(false);
@@ -309,7 +320,26 @@ export default function Login() {
         </Head>
         <main className="verification-message">
           <div className="verification-card">
-            <span className="verification-icon" aria-hidden="true">✉</span>
+            <span className="verification-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none">
+                <rect
+                  x="3"
+                  y="5"
+                  width="18"
+                  height="14"
+                  rx="2"
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                />
+                <path
+                  d="m4 7 8 6 8-6"
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </span>
             <div className="login-card-kicker">ALMOST DONE</div>
             <h1>Confirm your email</h1>
             <p>
@@ -368,61 +398,56 @@ export default function Login() {
           </Link>
 
           <div className="showcase-copy">
-            <div className="showcase-eyebrow">
-              <span className="showcase-pulse" />
-              A SAFER WAY TO CHECK WEBSITES
-            </div>
+            <div className="showcase-eyebrow">ANALYST WORKSPACE</div>
             <h1>
-              Check before you trust.
+              Review website risk signals.
               <br />
-              <span>Spot warning signs early.</span>
+              <span>Understand the evidence.</span>
             </h1>
             <p>
-              Check websites for warning signs, see what looks unusual, and
-              review the reasons in plain language.
+              Combine authorized page captures with visual, behavioral, and
+              domain signals. Review each finding and its supporting evidence.
             </p>
           </div>
 
-          <div className="showcase-visual" aria-hidden="true">
-            <div className="orbit orbit-one" />
-            <div className="orbit orbit-two" />
-            <div className="orbit orbit-three" />
-            <div className="orbit-center">
-              <span className="orbit-shield">
-                <svg viewBox="0 0 48 48" fill="none">
-                  <path
-                    d="M24 5.5 39 11v11.5c0 9.1-6.3 16.6-15 20-8.7-3.4-15-10.9-15-20V11l15-5.5Z"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                  />
-                  <path
-                    d="m17 23 4.5 4.5L31.5 18"
-                    stroke="currentColor"
-                    strokeWidth="2.5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              </span>
-              <span className="orbit-label">WEBSITE CHECKS</span>
+          <section className="report-preview" aria-label="Sample report preview">
+            <div className="report-preview-header">
+              <div>
+                <span className="report-preview-kicker">SAMPLE REPORT</span>
+                <strong>example.test</strong>
+              </div>
+              <span className="report-preview-label">Illustrative only</span>
             </div>
-            <span className="orbit-node orbit-node-a">UPI</span>
-            <span className="orbit-node orbit-node-b">LINK</span>
-            <span className="orbit-node orbit-node-c">WEB</span>
-            <span className="orbit-node orbit-node-d">SAFE</span>
-            <div className="signal-card">
-              <span className="signal-card-icon">↗</span>
-              <span>
-                <strong>Website checks</strong>
-                <small>Clear results. Simple reasons.</small>
-              </span>
-              <span className="signal-card-status" />
+            <div className="report-preview-result">
+              <span className="report-preview-score">68</span>
+              <div>
+                <span className="report-preview-kicker">RISK SIGNAL SCORE</span>
+                <strong>Needs review</strong>
+                <small>Example value, not a live check</small>
+              </div>
             </div>
-          </div>
+            <div className="report-preview-evidence">
+              <div>
+                <span>Website address</span>
+                <strong>Domain and hosting details</strong>
+              </div>
+              <div>
+                <span>Page evidence</span>
+                <strong>Visual and behavior signals</strong>
+              </div>
+              <div>
+                <span>Explanation</span>
+                <strong>Findings with supporting reasons</strong>
+              </div>
+            </div>
+            <p className="report-preview-note">
+              Static example. Scores are signals, not probabilities or proof.
+            </p>
+          </section>
 
           <div className="showcase-footer">
-            <span>            CHECK ONLY WEBSITES YOU HAVE PERMISSION TO TEST</span>
-            <span>UPI SHIELD <i /> 01.0</span>
+            <span>AUTHORIZED ANALYSIS ONLY</span>
+            <span>UPI SHIELD · ANALYST ACCESS</span>
           </div>
         </section>
 
@@ -460,28 +485,124 @@ export default function Login() {
               </div>
             )}
             <div className="login-card-kicker">
-              {isRegistering
+              {mfaRecoveryCodes.length
+                ? "SAVE YOUR RECOVERY CODES"
+                : mfaChallenge
+                ? "MULTI-FACTOR SIGN-IN"
+                : isRegistering
                 ? "CREATE YOUR ACCOUNT"
                 : isRequestingReset
                   ? "ACCOUNT RECOVERY"
                   : "WELCOME BACK"}
             </div>
             <h2>
-              {isRegistering
+              {mfaRecoveryCodes.length
+                ? "Save your recovery codes"
+                : mfaChallenge
+                ? "Verify your sign-in"
+                : isRegistering
                 ? "Create your account"
                 : isRequestingReset
                   ? "Reset your password"
                   : "Sign in"}
             </h2>
             <p className="login-intro">
-              {isRegistering
+              {mfaRecoveryCodes.length
+                ? "Keep these codes somewhere private. Each code can be used once if you lose access to your authenticator."
+                : mfaChallenge
+                ? "Enter a code from your authenticator. You can use a recovery code if you cannot access your device."
+                : isRegistering
                 ? "Tell us whether you are a student or a working professional."
                 : isRequestingReset
                   ? "Enter the email address on your account. If it exists, we’ll send a one-time reset link."
                   : "Choose the account type you used when you signed up."}
             </p>
 
-            {isRequestingReset ? (
+            {mfaRecoveryCodes.length > 0 ? (
+              <div className="mfa-setup-panel">
+                <p className="mfa-help">
+                  These codes are shown once. Save them before continuing.
+                </p>
+                <ul className="mfa-recovery-codes" aria-label="Recovery codes">
+                  {mfaRecoveryCodes.map((code) => (
+                    <li key={code}>
+                      <code>{code}</code>
+                    </li>
+                  ))}
+                </ul>
+                <label className="mfa-saved-confirmation">
+                  <input
+                    type="checkbox"
+                    checked={recoveryCodesSaved}
+                    onChange={(event) =>
+                      setRecoveryCodesSaved(event.target.checked)
+                    }
+                  />
+                  I saved these recovery codes
+                </label>
+                {error && <div className="login-error" role="alert">{error}</div>}
+                <button
+                  className="login-submit"
+                  type="button"
+                  disabled={loading || !recoveryCodesSaved}
+                  onClick={() => void confirmMfaSetup()}
+                >
+                  {loading ? "Finishing setup…" : "Continue"}
+                </button>
+              </div>
+            ) : mfaChallenge ? (
+              <form className="login-form" onSubmit={completeMfa}>
+                {"mfa_setup_required" in mfaChallenge && (
+                  <div className="mfa-setup-panel">
+                    <p className="mfa-help">
+                      Add this account to an authenticator app by entering the
+                      key below. The setup address can also be scanned by a
+                      compatible authenticator.
+                    </p>
+                    <span className="mfa-detail-label">Setup key</span>
+                    <code className="mfa-secret">{mfaChallenge.totp_secret}</code>
+                    <span className="mfa-detail-label">Setup address</span>
+                    <code className="mfa-secret">{mfaChallenge.otpauth_uri}</code>
+                  </div>
+                )}
+                <label htmlFor="mfa-code">Authentication or recovery code</label>
+                <div className="login-input-wrap">
+                  <input
+                    id="mfa-code"
+                    type="text"
+                    autoComplete="one-time-code"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    required
+                    maxLength={32}
+                    placeholder="Enter your code"
+                    value={mfaCode}
+                    onChange={(event) => setMfaCode(event.target.value)}
+                  />
+                </div>
+                {error && <div className="login-error" role="alert">{error}</div>}
+                <button
+                  className="login-submit"
+                  type="submit"
+                  disabled={loading || !mfaCode.trim()}
+                >
+                  {loading ? "Verifying…" : "Verify and continue"}
+                </button>
+                <button
+                  className="verification-back"
+                  type="button"
+                  disabled={loading}
+                  onClick={() => {
+                    setMfaChallenge(null);
+                    setMfaCode("");
+                    setPassword("");
+                    setError("");
+                  }}
+                >
+                  Back to sign in
+                </button>
+              </form>
+            ) : isRequestingReset ? (
               <form className="login-form" onSubmit={requestPasswordReset}>
                 <label htmlFor="reset-email">Email address</label>
                 <div className="login-input-wrap">
@@ -513,7 +634,6 @@ export default function Login() {
                   disabled={loading}
                 >
                   {loading ? "Sending…" : "Send reset link"}
-                  {!loading && <span aria-hidden="true">→</span>}
                 </button>
               </form>
             ) : (
@@ -595,7 +715,7 @@ export default function Login() {
                           id="academic-session"
                           required
                           maxLength={40}
-                          placeholder="e.g. 2026–2027"
+                          placeholder="e.g. 2026-2027"
                           value={profileDetails.academic_session}
                           onChange={(event) =>
                             setProfileDetails((details) => ({
@@ -912,11 +1032,11 @@ export default function Login() {
                   : isRegistering
                     ? "Create account"
                     : "Sign in"}
-                {!loading && <span aria-hidden="true">→</span>}
               </button>
             </form>
             )}
 
+            {!mfaChallenge && mfaRecoveryCodes.length === 0 && (
             <div className="login-switch">
               {isRequestingReset
                 ? "Remembered your password?"
@@ -943,7 +1063,11 @@ export default function Login() {
                     : "Create an account"}
               </button>
             </div>
-            {!isRegistering && !isRequestingReset && (
+            )}
+            {!isRegistering &&
+              !isRequestingReset &&
+              !mfaChallenge &&
+              mfaRecoveryCodes.length === 0 && (
               <div className="login-switch">
                 <button
                   type="button"
@@ -962,9 +1086,9 @@ export default function Login() {
 
           <div className="login-legal">
             <span>© 2026 UPI Shield</span>
-            <span>
-              <span className="legal-dot" />
-              Secure access to your account
+            <span className="login-policy-links">
+              <Link href="/terms">Terms</Link>
+              <Link href="/privacy">Privacy</Link>
             </span>
           </div>
         </section>

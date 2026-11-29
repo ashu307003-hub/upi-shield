@@ -1,0 +1,42 @@
+erDiagram
+    DOMAIN ||--o{ OBSERVATION : HAS_OBSERVATION
+    OBSERVATION }o--o| IP : RESOLVES_TO
+    OBSERVATION }o--o| ASN : BELONGS_TO
+    OBSERVATION }o--o| CERT : USES_CERT
+    OBSERVATION }o--o| UPI : COLLECTS_TO
+    OBSERVATION }o--o| KIT : USES_KIT
+    OBSERVATION }o--o| BRAND : MATCHES_BRAND
+    DOMAIN }o--o| IP : RESOLVES_TO
+    DOMAIN }o--o| ASN : BELONGS_TO
+    DOMAIN }o--o| CERT : USES_CERT
+    DOMAIN }o--o| UPI : COLLECTS_TO
+    DOMAIN }o--o| KIT : USES_KIT
+
+    DOMAIN {
+        string name UK
+    }
+    OBSERVATION {
+        string id UK
+        datetime observed_at
+        string verdict
+        float risk_score
+        string source
+    }
+    IP {
+        string addr UK
+    }
+    ASN {
+        string id UK
+    }
+    CERT {
+        string sha UK
+    }
+    UPI {
+        string vpa UK
+    }
+    KIT {
+        string hash UK
+    }
+    BRAND {
+        string name UK
+    }

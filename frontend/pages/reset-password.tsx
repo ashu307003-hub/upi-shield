@@ -2,8 +2,7 @@ import Head from "next/head";
 import Link from "next/link";
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/router";
-
-const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+import { authApi } from "../lib/api/auth";
 
 export default function ResetPassword() {
   const router = useRouter();
@@ -28,19 +27,7 @@ export default function ResetPassword() {
 
     setLoading(true);
     try {
-      const response = await fetch(`${API}/auth/reset-password`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token, password }),
-      });
-      const payload = await response.json();
-      if (!response.ok) {
-        throw new Error(
-          typeof payload.detail === "string"
-            ? payload.detail
-            : `Password reset failed (${response.status})`
-        );
-      }
+      await authApi.resetPassword(token, password);
       setCompleted(true);
       setPassword("");
       setConfirmPassword("");
@@ -130,7 +117,6 @@ export default function ResetPassword() {
                   disabled={loading}
                 >
                   {loading ? "Updating…" : "Update password"}
-                  {!loading && <span aria-hidden="true">→</span>}
                 </button>
               </form>
             </>

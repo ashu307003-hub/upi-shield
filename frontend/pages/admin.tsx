@@ -1,10 +1,11 @@
 import Head from "next/head";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { useAuth } from "./_app";
+import { useAuth } from "../lib/auth-context";
+import { adminApi } from "../lib/api/admin";
+import { apiUrl } from "../lib/api/client";
 import { verdictLabel } from "../lib/presentation";
-
-const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+import { SkeletonTable } from "../components/SkeletonTable";
 
 type AdminUser = {
   id: number;
@@ -63,7 +64,7 @@ function formatDate(value: string | null) {
         dateStyle: "medium",
         timeStyle: "short",
       }).format(new Date(value))
-    : "—";
+    : "Not available";
 }
 
 function formatFeature(value: string) {
@@ -90,24 +91,13 @@ export default function Admin() {
     if (!isAdmin) return;
     let active = true;
     Promise.all([
-      fetch(`${API}/admin/overview`, { credentials: "include" }),
-      fetch(`${API}/admin/users?limit=100`, { credentials: "include" }),
-      fetch(`${API}/admin/activity?limit=100`, { credentials: "include" }),
+      adminApi.overview<Overview>(),
+      adminApi.users<{ users?: AdminUser[] }>(),
+      adminApi.activity<{
+        events?: AdminEvent[];
+        detections?: Detection[];
+      }>(),
     ])
-      .then(async ([overviewResponse, usersResponse, activityResponse]) => {
-        const responses = [overviewResponse, usersResponse, activityResponse];
-        const payloads = await Promise.all(responses.map((response) => response.json()));
-        const failed = responses.findIndex((response) => !response.ok);
-        if (failed !== -1) {
-          const detail = payloads[failed]?.detail;
-          throw new Error(
-            typeof detail === "string"
-              ? detail
-              : `Admin data request failed (${responses[failed].status})`
-          );
-        }
-        return payloads;
-      })
       .then(([overviewData, userData, activityData]) => {
         if (!active) return;
         setOverview(overviewData as Overview);
@@ -163,31 +153,36 @@ export default function Admin() {
         </header>
 
         {error && <div className="login-error" role="alert">{error}</div>}
-        {loading && <div className="panel admin-loading">Loading account and website activity…</div>}
+        {loading && (
+          <div className="panel admin-loading">
+            <p>Loading account and website activity</p>
+            <SkeletonTable
+              label="Loading account and website activity"
+              columns={4}
+              rows={3}
+            />
+          </div>
+        )}
 
         {!loading && overview && (
           <>
             <section className="admin-metrics-grid" aria-label="Account and activity totals">
               <article className="admin-metric">
-                <span className="admin-metric-icon">◎</span>
                 <span className="admin-metric-label">ACCOUNTS</span>
                 <strong>{overview.accounts.total}</strong>
                 <small>{overview.accounts.verified} email confirmed · {overview.accounts.pending_email_confirmation} waiting for confirmation</small>
               </article>
               <article className="admin-metric">
-                <span className="admin-metric-icon">↗</span>
                 <span className="admin-metric-label">PAGES VIEWED</span>
                 <strong>{overview.visits.page_views_in_retention_window}</strong>
                 <small>{overview.visits.page_views_last_30_days} in the last 30 days · counts only</small>
               </article>
               <article className="admin-metric">
-                <span className="admin-metric-icon">⌁</span>
                 <span className="admin-metric-label">SIGN-INS</span>
                 <strong>{overview.logins_in_retention_window}</strong>
                 <small>During the period activity is saved</small>
               </article>
               <article className="admin-metric">
-                <span className="admin-metric-icon">◈</span>
                 <span className="admin-metric-label">WEBSITE CHECKS</span>
                 <strong>{overview.detections_stored}</strong>
                 <small>Saved results and screenshots</small>
@@ -289,12 +284,12 @@ export default function Admin() {
                   <article className="admin-evidence-card" key={detection.id}>
                     <a
                       className="admin-evidence-image"
-                      href={`${API}${detection.screenshot_url}`}
+                      href={apiUrl(detection.screenshot_url)}
                       target="_blank"
                       rel="noreferrer"
                     >
                       <img
-                        src={`${API}${detection.screenshot_url}`}
+                        src={apiUrl(detection.screenshot_url)}
                         crossOrigin="use-credentials"
                         alt={`Website screenshot for ${detection.url}`}
                       />
@@ -303,7 +298,7 @@ export default function Admin() {
                       <span className={`admin-status ${detection.verdict === "phishing" ? "pending" : "verified"}`}>
                         {verdictLabel(detection.verdict)}
                       </span>
-                      <strong>Risk score: {(Number(detection.score) * 100).toFixed(0)}%</strong>
+                      <strong>Risk score: {(Number(detection.score) * 100).toFixed(0)} / 100</strong>
                       <a href={detection.url} target="_blank" rel="noreferrer">
                         {detection.url}
                       </a>

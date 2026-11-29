@@ -1,0 +1,33 @@
+{
+  "manifest_version": 3,
+  "name": "UPI Shield Link Protection",
+  "version": "0.1.0",
+  "description": "Checks clicked links in real time and shows a UPI Shield risk report before they open.",
+  "permissions": ["cookies", "storage"],
+  "host_permissions": [
+    "http://localhost:8000/*",
+    "http://127.0.0.1:8000/*",
+    "http://*/*",
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["content.js"],
+      "run_at": "document_start"
+    }
+  ],
+  "action": {
+    "default_title": "UPI Shield Link Protection",
+    "default_popup": "popup.html"
+  },
+  "web_accessible_resources": [
+    {
+      "resources": ["warning.html", "warning.css", "warning.js"],
+      "matches": ["http://*/*", "https://*/*"]
+    }
+  ]
+}

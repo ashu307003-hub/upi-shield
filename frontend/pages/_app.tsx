@@ -1,53 +1,12 @@
 import type { AppProps } from "next/app";
 import Link from "next/link";
 import { useRouter } from "next/router";
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useState,
-} from "react";
+import { useEffect, useState } from "react";
+import { AuthProvider, type Analyst } from "../lib/auth-context";
+import { authApi } from "../lib/api/auth";
+import { ApiError } from "../lib/api/client";
+import { systemApi } from "../lib/api/system";
 import "../styles/globals.css";
-
-const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
-
-export type Analyst = {
-  id: number;
-  email: string;
-  full_name: string;
-  is_admin: boolean;
-  mobile_number: string;
-  account_type: "student" | "professional";
-  academic_session: string;
-  institution: string;
-  department: string;
-  course: string;
-  study_year: string;
-  has_student_id_document: boolean;
-  employer: string;
-  job_title: string;
-  employment_type: string;
-  employee_id: string;
-  is_verified: boolean;
-  created_at: string | null;
-};
-
-type AuthContextValue = {
-  user: Analyst | null;
-  setUser: (user: Analyst | null) => void;
-  serviceError: string;
-  isAdmin: boolean;
-};
-
-const AuthContext = createContext<AuthContextValue | null>(null);
-
-export function useAuth() {
-  const auth = useContext(AuthContext);
-  if (!auth) {
-    throw new Error("useAuth must be used within the application");
-  }
-  return auth;
-}
 
 function LoadingScreen({ message }: { message: string }) {
   return (
@@ -69,18 +28,18 @@ export default function App({ Component, pageProps }: AppProps) {
   const router = useRouter();
   const isLoginPage = router.pathname === "/login";
   const isPasswordResetPage = router.pathname === "/reset-password";
-  const isPublicAuthPage = isLoginPage || isPasswordResetPage;
+  const isPublicPage =
+    isLoginPage ||
+    isPasswordResetPage ||
+    router.pathname === "/terms" ||
+    router.pathname === "/privacy";
 
   useEffect(() => {
     if (!router.isReady) return;
 
     const recordVisit = (path: string) => {
       const cleanPath = path.split("?")[0].split("#")[0];
-      void fetch(`${API}/analytics/visit`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ path: cleanPath }),
-      }).catch((error: unknown) => {
+      void systemApi.recordVisit(cleanPath).catch((error: unknown) => {
         console.warn("Could not record aggregate page view", error);
       });
     };
@@ -97,21 +56,19 @@ export default function App({ Component, pageProps }: AppProps) {
     if (!router.isReady) return;
 
     let active = true;
-    fetch(`${API}/auth/me`, { credentials: "include" })
-      .then(async (response) => {
-        if (response.status === 401) return null;
-        if (!response.ok) {
-          throw new Error(`Authentication service returned ${response.status}`);
-        }
-        const payload = await response.json();
-        return payload.user as Analyst;
+    authApi
+      .currentUser()
+      .then((payload) => payload.user)
+      .catch((error: unknown) => {
+        if (error instanceof ApiError && error.status === 401) return null;
+        throw error;
       })
       .then((analyst) => {
         if (!active) return;
         setUser(analyst);
         setAuthError("");
         setAuthStatus(analyst ? "authenticated" : "anonymous");
-        if (!analyst && !isPublicAuthPage) {
+        if (!analyst && !isPublicPage) {
           void router.replace({
             pathname: "/login",
             query: { next: router.asPath },
@@ -133,7 +90,7 @@ export default function App({ Component, pageProps }: AppProps) {
     return () => {
       active = false;
     };
-  }, [checkAttempt, isLoginPage, isPublicAuthPage, router]);
+  }, [checkAttempt, isLoginPage, isPublicPage, router]);
 
   function updateUser(nextUser: Analyst | null) {
     setUser(nextUser);
@@ -143,20 +100,16 @@ export default function App({ Component, pageProps }: AppProps) {
 
   async function signOut() {
     try {
-      const response = await fetch(`${API}/auth/logout`, {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: "{}",
-      });
-      if (!response.ok) {
-        throw new Error(`Sign out failed (${response.status})`);
-      }
+      await authApi.logout();
       setUser(null);
       setAuthStatus("anonymous");
       await router.replace("/login");
     } catch (error) {
-      window.alert("Could not sign out. Please try again.");
+      window.alert(
+        error instanceof Error
+          ? error.message
+          : "Could not sign out. Please try again."
+      );
     }
   }
 
@@ -165,9 +118,9 @@ export default function App({ Component, pageProps }: AppProps) {
   }
 
   if (authStatus === "error") {
-    if (isPublicAuthPage) {
+    if (isPublicPage) {
       return (
-        <AuthContext.Provider
+        <AuthProvider
           value={{
             user,
             setUser: updateUser,
@@ -176,7 +129,7 @@ export default function App({ Component, pageProps }: AppProps) {
           }}
         >
           <Component {...pageProps} />
-        </AuthContext.Provider>
+        </AuthProvider>
       );
     }
     return (
@@ -201,9 +154,9 @@ export default function App({ Component, pageProps }: AppProps) {
   }
 
   if (authStatus === "anonymous" || !user) {
-    if (isPublicAuthPage) {
+    if (isPublicPage) {
       return (
-        <AuthContext.Provider
+        <AuthProvider
           value={{
             user,
             setUser: updateUser,
@@ -212,7 +165,7 @@ export default function App({ Component, pageProps }: AppProps) {
           }}
         >
           <Component {...pageProps} />
-        </AuthContext.Provider>
+        </AuthProvider>
       );
     }
     return <LoadingScreen message="Redirecting to sign in…" />;
@@ -224,7 +177,7 @@ export default function App({ Component, pageProps }: AppProps) {
 
   if (isPasswordResetPage) {
     return (
-      <AuthContext.Provider
+      <AuthProvider
         value={{
           user,
           setUser: updateUser,
@@ -233,7 +186,7 @@ export default function App({ Component, pageProps }: AppProps) {
         }}
       >
         <Component {...pageProps} />
-      </AuthContext.Provider>
+      </AuthProvider>
     );
   }
 
@@ -246,7 +199,7 @@ export default function App({ Component, pageProps }: AppProps) {
     .join("");
 
   return (
-    <AuthContext.Provider
+    <AuthProvider
       value={{
         user,
         setUser: updateUser,
@@ -286,30 +239,26 @@ export default function App({ Component, pageProps }: AppProps) {
               href="/"
               className={`nav-item ${router.pathname === "/" ? "active" : ""}`}
             >
-              <span>◉</span>
-              <span>Website checks</span>
+              Website checks
             </Link>
             <Link
               href="/graph"
               className={`nav-item ${router.pathname === "/graph" ? "active" : ""}`}
             >
-              <span>⌘</span>
-              <span>Website connections</span>
+              Website connections
             </Link>
             <Link
               href="/profile"
               className={`nav-item ${router.pathname === "/profile" ? "active" : ""}`}
             >
-              <span>◎</span>
-              <span>My profile</span>
+              My profile
             </Link>
             {user.is_admin && (
               <Link
                 href="/admin"
                 className={`nav-item ${router.pathname === "/admin" ? "active" : ""}`}
               >
-                <span>▦</span>
-                <span>Admin tools</span>
+                Admin tools
               </Link>
             )}
           </nav>
@@ -336,12 +285,16 @@ export default function App({ Component, pageProps }: AppProps) {
                 Switch account
               </button>
             </div>
+            <div className="sidebar-policy-links">
+              <Link href="/terms">Terms</Link>
+              <Link href="/privacy">Privacy</Link>
+            </div>
           </div>
         </aside>
         <main className="main-content">
           <Component {...pageProps} />
         </main>
       </div>
-    </AuthContext.Provider>
+    </AuthProvider>
   );
 }

@@ -10,8 +10,15 @@ from unittest.mock import AsyncMock, patch
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+import pyotp
 
 from backend.auth import (
+    _decrypt_mfa_secret,
+    _recovery_code_hash,
+    begin_mfa_challenge,
+    complete_mfa_challenge,
+    confirm_mfa_enrollment,
+    consume_auth_rate_limit,
     hash_password,
     issue_password_reset_token,
     reset_analyst_password,
@@ -19,12 +26,18 @@ from backend.auth import (
 )
 from backend.db import (
     ActivityEvent,
+    AuthRateLimitBucket,
     AnalystSession,
     AnalystUser,
     Base,
+    DetectionRecord,
+    MFAChallenge,
+    MFARecoveryCode,
     PasswordResetToken,
+    _migrate_detection_owner_column,
     _migrate_analyst_user_columns,
     close_connections,
+    save_detection,
 )
 from backend.main import app, client_ip_address
 from backend.models import AuthCredentials, PasswordResetCompletion
@@ -82,8 +95,22 @@ class DatabaseMigrationTests(unittest.TestCase):
             )
             connection.execute(
                 text(
+                    "CREATE TABLE analyst_sessions ("
+                    "id INTEGER PRIMARY KEY, token_hash VARCHAR(64), "
+                    "user_id INTEGER, expires_at TIMESTAMP)"
+                )
+            )
+            connection.execute(
+                text(
                     "INSERT INTO analyst_users (id, email, password_hash) "
                     "VALUES (1, 'existing@example.com', 'old-hash')"
+                )
+            )
+            connection.execute(
+                text(
+                    "INSERT INTO analyst_sessions "
+                    "(id, token_hash, user_id, expires_at) "
+                    "VALUES (1, 'old-session', 1, CURRENT_TIMESTAMP)"
                 )
             )
 
@@ -94,10 +121,57 @@ class DatabaseMigrationTests(unittest.TestCase):
             account_type = connection.execute(
                 text("SELECT account_type FROM analyst_users WHERE id = 1")
             ).scalar_one()
+            mfa_secret = connection.execute(
+                text("SELECT mfa_secret_encrypted FROM analyst_users WHERE id = 1")
+            ).scalar_one()
+            old_sessions = connection.execute(
+                text("SELECT COUNT(*) FROM analyst_sessions")
+            ).scalar_one()
+            connection.execute(
+                text(
+                    "INSERT INTO analyst_sessions "
+                    "(id, token_hash, user_id, expires_at) "
+                    "VALUES (2, 'new-session', 1, CURRENT_TIMESTAMP)"
+                )
+            )
+            _migrate_analyst_user_columns(connection)
+            later_sessions = connection.execute(
+                text("SELECT COUNT(*) FROM analyst_sessions")
+            ).scalar_one()
 
         engine.dispose()
         self.assertTrue(verified)
         self.assertEqual(account_type, "professional")
+        self.assertIsNone(mfa_secret)
+        self.assertEqual(old_sessions, 0)
+        self.assertEqual(later_sessions, 1)
+
+    def test_legacy_detection_rows_remain_unowned_for_admin_only_access(self):
+        engine = create_engine("sqlite://")
+        with engine.begin() as connection:
+            connection.execute(
+                text("CREATE TABLE analyst_users (id INTEGER PRIMARY KEY)")
+            )
+            connection.execute(
+                text(
+                    "CREATE TABLE detections ("
+                    "id INTEGER PRIMARY KEY, url VARCHAR(2048))"
+                )
+            )
+            connection.execute(
+                text(
+                    "INSERT INTO detections (id, url) "
+                    "VALUES (1, 'https://legacy.example')"
+                )
+            )
+
+            _migrate_detection_owner_column(connection)
+            owner_id = connection.execute(
+                text("SELECT owner_id FROM detections WHERE id = 1")
+            ).scalar_one()
+
+        engine.dispose()
+        self.assertIsNone(owner_id)
 
 
 class PasswordResetServiceTests(unittest.TestCase):
@@ -284,9 +358,408 @@ class PasswordResetServiceTests(unittest.TestCase):
         asyncio.run(run_test())
 
 
+class DetectionOwnershipTests(unittest.TestCase):
+    def setUp(self):
+        self.engine = create_async_engine("sqlite+aiosqlite://")
+        self.session_factory = async_sessionmaker(
+            self.engine,
+            expire_on_commit=False,
+        )
+
+        async def create_data():
+            async with self.engine.begin() as connection:
+                await connection.run_sync(
+                    lambda sync_connection: Base.metadata.create_all(
+                        sync_connection,
+                        tables=[AnalystUser.__table__, DetectionRecord.__table__],
+                    )
+                )
+            async with self.session_factory() as session:
+                session.add_all(
+                    [
+                        AnalystUser(
+                            id=11,
+                            email="one@example.com",
+                            password_hash="scrypt",
+                        ),
+                        AnalystUser(
+                            id=12,
+                            email="two@example.com",
+                            password_hash="scrypt",
+                        ),
+                    ]
+                )
+                await session.flush()
+                session.add_all(
+                    [
+                        DetectionRecord(
+                            owner_id=11,
+                            url="https://one.example",
+                            score=0.9,
+                            verdict="phishing",
+                            screenshot="data/captures/one.png",
+                            dom="data/captures/one.html",
+                        ),
+                        DetectionRecord(
+                            owner_id=12,
+                            url="https://two.example",
+                            score=0.8,
+                            verdict="suspicious",
+                            screenshot="data/captures/two.png",
+                            dom="data/captures/two.html",
+                        ),
+                        DetectionRecord(
+                            url="https://legacy.example",
+                            score=0.7,
+                            verdict="phishing",
+                            screenshot="data/captures/legacy.png",
+                            dom="data/captures/legacy.html",
+                        ),
+                    ]
+                )
+                await session.commit()
+
+        asyncio.run(create_data())
+        self.client = TestClient(app)
+
+    def tearDown(self):
+        self.client.close()
+        asyncio.run(self.engine.dispose())
+
+    def test_detection_queue_is_private_and_admin_sees_legacy_rows(self):
+        analyst = SimpleNamespace(
+            id=11,
+            email="one@example.com",
+            full_name="Analyst One",
+        )
+        admin = SimpleNamespace(id=99, email="admin@example.com")
+        settings = SimpleNamespace(
+            admin_api_key="",
+            admin_emails="admin@example.com",
+        )
+        with (
+            patch("backend.main.session_factory", self.session_factory),
+            patch("backend.main.get_settings", return_value=settings),
+            patch("backend.main.get_current_user", new_callable=AsyncMock) as current,
+        ):
+            current.return_value = analyst
+            private_response = self.client.get(
+                "/detections",
+                cookies={"upi_shield_session": "analyst-session"},
+            )
+            current.return_value = admin
+            admin_response = self.client.get(
+                "/detections",
+                cookies={"upi_shield_session": "admin-session"},
+            )
+
+        self.assertEqual(private_response.status_code, 200)
+        self.assertEqual(
+            [item["url"] for item in private_response.json()],
+            ["https://one.example"],
+        )
+        self.assertEqual(admin_response.status_code, 200)
+        self.assertEqual(
+            {item["url"] for item in admin_response.json()},
+            {
+                "https://one.example",
+                "https://two.example",
+                "https://legacy.example",
+            },
+        )
+
+    def test_detection_detail_returns_not_found_for_other_owner_and_legacy(self):
+        analyst = SimpleNamespace(id=11, email="one@example.com")
+        with (
+            patch("backend.main.session_factory", self.session_factory),
+            patch(
+                "backend.main.get_settings",
+                return_value=SimpleNamespace(
+                    admin_api_key="",
+                    admin_emails="admin@example.com",
+                ),
+            ),
+            patch(
+                "backend.main.get_current_user",
+                new_callable=AsyncMock,
+                return_value=analyst,
+            ),
+        ):
+            own_response = self.client.get(
+                "/detections/1",
+                cookies={"upi_shield_session": "analyst-session"},
+            )
+            other_response = self.client.get(
+                "/detections/2",
+                cookies={"upi_shield_session": "analyst-session"},
+            )
+            legacy_response = self.client.get(
+                "/detections/3",
+                cookies={"upi_shield_session": "analyst-session"},
+            )
+
+        self.assertEqual(own_response.status_code, 200)
+        self.assertEqual(other_response.status_code, 404)
+        self.assertEqual(legacy_response.status_code, 404)
+
+    def test_new_detection_persists_owner_association(self):
+        async def run_test():
+            async with self.session_factory() as session:
+                record = await save_detection(
+                    session,
+                    {
+                        "url": "https://created.example",
+                        "score": 0.4,
+                        "verdict": "suspicious",
+                    },
+                    "data/captures/created.png",
+                    "data/captures/created.html",
+                    owner_id=11,
+                )
+                self.assertEqual(record.owner_id, 11)
+
+        asyncio.run(run_test())
+
+    def test_mobile_dashboard_and_report_use_private_detection_scope(self):
+        analyst = SimpleNamespace(
+            id=11,
+            email="one@example.com",
+            full_name="Analyst One",
+        )
+        settings = SimpleNamespace(
+            admin_api_key="",
+            admin_emails="admin@example.com",
+        )
+        with (
+            patch("backend.main.session_factory", self.session_factory),
+            patch("backend.main.get_settings", return_value=settings),
+            patch(
+                "backend.main.find_analyst_by_session",
+                new_callable=AsyncMock,
+                return_value=analyst,
+            ),
+            patch("backend.main.create_report", return_value=b"report") as create_report,
+            patch("backend.main.graph_snapshot", new_callable=AsyncMock) as graph_snapshot,
+        ):
+            cookies = {"upi_shield_session": "analyst-session"}
+            dashboard = self.client.get("/mobile/dashboard", cookies=cookies)
+            report = self.client.get("/reports?section=checks", cookies=cookies)
+            graph = self.client.get("/graph", cookies=cookies)
+
+        self.assertEqual(dashboard.status_code, 200)
+        self.assertEqual(dashboard.json()["totals"]["detections"], 1)
+        self.assertEqual(
+            [item["url"] for item in dashboard.json()["recent"]],
+            ["https://one.example"],
+        )
+        self.assertEqual(report.status_code, 200)
+        report_text = create_report.call_args.args[1]
+        self.assertIn("https://one.example", report_text)
+        self.assertNotIn("https://two.example", report_text)
+        self.assertNotIn("https://legacy.example", report_text)
+        self.assertEqual(graph.status_code, 200)
+        self.assertEqual(
+            [node["id"] for node in graph.json()["nodes"]],
+            ["one.example"],
+        )
+        graph_snapshot.assert_not_awaited()
+
+
+class MFASecurityServiceTests(unittest.TestCase):
+    def setUp(self):
+        self.engine = create_async_engine("sqlite+aiosqlite://")
+        self.session_factory = async_sessionmaker(
+            self.engine,
+            expire_on_commit=False,
+        )
+
+        async def create_tables():
+            async with self.engine.begin() as connection:
+                await connection.run_sync(Base.metadata.create_all)
+
+        asyncio.run(create_tables())
+
+    def tearDown(self):
+        asyncio.run(self.engine.dispose())
+
+    def test_enrollment_acknowledgement_and_single_use_recovery_code(self):
+        async def run_test():
+            settings = SimpleNamespace(mfa_encryption_key="x" * 64)
+            with (
+                patch("backend.auth.session_factory", self.session_factory),
+                patch("backend.auth.get_settings", return_value=settings),
+            ):
+                async with self.session_factory() as session:
+                    user = AnalystUser(
+                        email="mfa@example.com",
+                        password_hash=hash_password("a-strong-password"),
+                        is_verified=True,
+                    )
+                    session.add(user)
+                    await session.commit()
+                    user_id = user.id
+
+                setup = await begin_mfa_challenge(user, "mobile")
+                self.assertTrue(setup["mfa_setup_required"])
+                self.assertIn("otpauth://totp/", setup["otpauth_uri"])
+
+                async with self.session_factory() as session:
+                    challenge = await session.get(
+                        MFAChallenge,
+                        hashlib.sha256(
+                            setup["challenge_token"].encode("utf-8")
+                        ).hexdigest(),
+                    )
+                    self.assertNotEqual(
+                        challenge.encrypted_secret,
+                        setup["totp_secret"],
+                    )
+                    self.assertNotIn(
+                        setup["totp_secret"],
+                        challenge.encrypted_secret,
+                    )
+
+                enrollment = await complete_mfa_challenge(
+                    setup["challenge_token"],
+                    pyotp.TOTP(setup["totp_secret"]).now(),
+                    "mobile",
+                )
+                self.assertEqual(enrollment["purpose"], "setup")
+                self.assertEqual(len(enrollment["recovery_codes"]), 10)
+                self.assertNotIn("session_token", enrollment)
+                confirmed = await confirm_mfa_enrollment(
+                    enrollment["acknowledgement_token"],
+                    "mobile",
+                )
+                self.assertEqual(confirmed["user"].id, user_id)
+                self.assertIsNone(
+                    await confirm_mfa_enrollment(
+                        enrollment["acknowledgement_token"],
+                        "mobile",
+                    )
+                )
+
+                async with self.session_factory() as session:
+                    stored_user = await session.get(AnalystUser, user_id)
+                    codes = (
+                        await session.execute(select(MFARecoveryCode))
+                    ).scalars().all()
+                    sessions = (
+                        await session.execute(select(AnalystSession))
+                    ).scalars().all()
+                    self.assertTrue(stored_user.mfa_secret_encrypted)
+                    self.assertEqual(len(codes), 10)
+                    stored_hashes = {code.code_hash for code in codes}
+                    expected_hashes = {
+                        _recovery_code_hash(code)
+                        for code in enrollment["recovery_codes"]
+                    }
+                    self.assertEqual(stored_hashes, expected_hashes)
+                    self.assertEqual(sessions, [])
+
+                login_challenge = await begin_mfa_challenge(
+                    stored_user,
+                    "mobile",
+                )
+                self.assertTrue(login_challenge["mfa_required"])
+                self.assertNotIn("totp_secret", login_challenge)
+                login = await complete_mfa_challenge(
+                    login_challenge["challenge_token"],
+                    enrollment["recovery_codes"][0],
+                    "mobile",
+                )
+                self.assertEqual(login["purpose"], "login")
+
+                reused_challenge = await begin_mfa_challenge(
+                    stored_user,
+                    "mobile",
+                )
+                reused = await complete_mfa_challenge(
+                    reused_challenge["challenge_token"],
+                    enrollment["recovery_codes"][0],
+                    "mobile",
+                )
+                self.assertIsNone(reused)
+
+                totp_challenge = await begin_mfa_challenge(
+                    stored_user,
+                    "mobile",
+                )
+                totp_login = await complete_mfa_challenge(
+                    totp_challenge["challenge_token"],
+                    pyotp.TOTP(
+                        _decrypt_mfa_secret(stored_user.mfa_secret_encrypted)
+                    ).now(),
+                    "mobile",
+                )
+                self.assertEqual(totp_login["purpose"], "login")
+
+        asyncio.run(run_test())
+
+    def test_database_rate_limit_returns_retry_after_at_boundary(self):
+        async def run_test():
+            with (
+                patch("backend.auth.session_factory", self.session_factory),
+                patch(
+                    "backend.auth.get_settings",
+                    return_value=SimpleNamespace(
+                        mfa_encryption_key="x" * 64
+                    ),
+                ),
+            ):
+                first = await consume_auth_rate_limit(
+                    "login:ip",
+                    "198.51.100.4",
+                    limit=2,
+                    window_seconds=60,
+                )
+                second = await consume_auth_rate_limit(
+                    "login:ip",
+                    "198.51.100.4",
+                    limit=2,
+                    window_seconds=60,
+                )
+                blocked = await consume_auth_rate_limit(
+                    "login:ip",
+                    "198.51.100.4",
+                    limit=2,
+                    window_seconds=60,
+                )
+                async with self.session_factory() as session:
+                    bucket = (
+                        await session.execute(select(AuthRateLimitBucket))
+                    ).scalar_one()
+
+            self.assertEqual(first, 0)
+            self.assertEqual(second, 0)
+            self.assertGreater(blocked, 0)
+            self.assertNotIn("198.51.100.4", bucket.key_hash)
+            self.assertEqual(len(bucket.key_hash), 64)
+
+        asyncio.run(run_test())
+
+
 class AuthenticationRouteTests(unittest.TestCase):
     def setUp(self):
         self.client = TestClient(app)
+        self.rate_limit_patch = patch(
+            "backend.main.enforce_auth_rate_limit",
+            new_callable=AsyncMock,
+        )
+        self.rate_limit_patch.start()
+        self.addCleanup(self.rate_limit_patch.stop)
+        self.mfa_challenge_patch = patch(
+            "backend.main.begin_mfa_challenge",
+            new_callable=AsyncMock,
+            return_value={
+                "mfa_setup_required": True,
+                "challenge_token": "c" * 54,
+                "totp_secret": "JBSWY3DPEHPK3PXP",
+                "otpauth_uri": "otpauth://totp/UPI%20Shield:test@example.com",
+            },
+        )
+        self.mfa_challenge_patch.start()
+        self.addCleanup(self.mfa_challenge_patch.stop)
 
     def tearDown(self):
         self.client.close()
@@ -305,7 +778,11 @@ class AuthenticationRouteTests(unittest.TestCase):
             patch("backend.main.create_analyst", new_callable=AsyncMock, return_value=user),
             patch("backend.main.issue_verification_token", new_callable=AsyncMock, return_value="verification-token"),
             patch("backend.main.send_email", new_callable=AsyncMock) as send_email,
-            patch("backend.main.create_session", new_callable=AsyncMock) as create_session,
+            patch(
+                "backend.main.create_session",
+                new_callable=AsyncMock,
+                return_value="mobile-session",
+            ) as create_session,
         ):
             response = self.client.post(
                 "/auth/register",
@@ -446,7 +923,7 @@ class AuthenticationRouteTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 422)
 
-    def test_login_creates_session_cookie(self):
+    def test_password_login_returns_mfa_setup_without_creating_session(self):
         user = SimpleNamespace(
             id=7,
             email="analyst@example.com",
@@ -458,13 +935,13 @@ class AuthenticationRouteTests(unittest.TestCase):
                 new_callable=AsyncMock,
                 return_value=user,
             ),
+            patch("backend.main.send_email", new_callable=AsyncMock) as send_email,
+            patch("backend.main.record_login", new_callable=AsyncMock) as record_login,
             patch(
                 "backend.main.create_session",
                 new_callable=AsyncMock,
-                return_value="session-token",
-            ),
-            patch("backend.main.send_email", new_callable=AsyncMock) as send_email,
-            patch("backend.main.record_login", new_callable=AsyncMock) as record_login,
+                return_value="mobile-session",
+            ) as create_session,
         ):
             response = self.client.post(
                 "/auth/login",
@@ -480,15 +957,168 @@ class AuthenticationRouteTests(unittest.TestCase):
             )
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.cookies["upi_shield_session"], "session-token")
-        self.assertEqual(response.json()["user"]["id"], user.id)
-        send_email.assert_awaited_once()
-        notification_body = send_email.await_args.args[2]
-        self.assertIn("Login time:", notification_body)
-        self.assertIn(" UTC", notification_body)
-        self.assertIn("IP address: Unavailable", notification_body)
-        self.assertNotIn("203.0.113.42", notification_body)
-        record_login.assert_awaited_once_with(user)
+        self.assertEqual(
+            set(response.json()),
+            {
+                "mfa_setup_required",
+                "challenge_token",
+                "totp_secret",
+                "otpauth_uri",
+            },
+        )
+        self.assertEqual(response.json()["mfa_setup_required"], True)
+        self.assertEqual(response.json()["challenge_token"], "c" * 54)
+        self.assertNotIn("upi_shield_session", response.cookies)
+        send_email.assert_not_awaited()
+        record_login.assert_not_awaited()
+        create_session.assert_not_awaited()
+
+    def test_mobile_password_login_returns_mfa_setup_challenge(self):
+        user = SimpleNamespace(
+            id=8,
+            email="mobile@example.com",
+            account_type="professional",
+        )
+        with (
+            patch(
+                "backend.main.authenticate_analyst",
+                new_callable=AsyncMock,
+                return_value=user,
+            ),
+            patch("backend.main.save_activity_event", new_callable=AsyncMock),
+        ):
+            response = self.client.post(
+                "/mobile/auth/login",
+                json={
+                    "email": "mobile@example.com",
+                    "password": "a-strong-password",
+                    "account_type": "professional",
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["mfa_setup_required"], True)
+        self.assertEqual(response.json()["challenge_token"], "c" * 54)
+        self.assertNotIn("session_token", response.json())
+        self.assertNotIn("upi_shield_session", response.cookies)
+
+    def test_mobile_enrollment_displays_recovery_codes_before_session(self):
+        user = SimpleNamespace(
+            id=7,
+            email="analyst@example.com",
+            full_name="Analyst One",
+        )
+        setup_result = {
+            "purpose": "setup",
+            "client_type": "mobile",
+            "user": user,
+            "recovery_codes": ["ABCDE-12345", "FGHIJ-67890"],
+            "acknowledgement_token": "a" * 54,
+        }
+        with (
+            patch(
+                "backend.main.complete_mfa_challenge",
+                new_callable=AsyncMock,
+                return_value=setup_result,
+            ),
+            patch(
+                "backend.main.create_session",
+                new_callable=AsyncMock,
+                return_value="mobile-session",
+            ) as create_session,
+            patch("backend.main.confirm_mfa_enrollment", new_callable=AsyncMock) as confirm,
+            patch("backend.main.send_email", new_callable=AsyncMock),
+            patch("backend.main.record_login", new_callable=AsyncMock),
+        ):
+            setup = self.client.post(
+                "/auth/mfa/complete",
+                json={"challenge_token": "c" * 54, "code": "123456"},
+            )
+            confirm.return_value = {"client_type": "mobile", "user": user}
+            authenticated = self.client.post(
+                "/auth/mfa/confirm",
+                json={"acknowledgement_token": "a" * 54},
+            )
+
+        self.assertEqual(setup.status_code, 200)
+        self.assertEqual(
+            set(setup.json()),
+            {"setup_complete", "recovery_codes", "acknowledgement_token"},
+        )
+        self.assertTrue(setup.json()["setup_complete"])
+        self.assertEqual(len(setup.json()["recovery_codes"]), 2)
+        self.assertNotIn("session_token", setup.json())
+        self.assertEqual(authenticated.status_code, 200)
+        self.assertEqual(
+            set(authenticated.json()),
+            {"user", "session_token"},
+        )
+        self.assertNotIn("recovery_codes", authenticated.json())
+        self.assertNotIn("upi_shield_session", authenticated.cookies)
+        create_session.assert_awaited_once_with(user.id)
+
+    def test_rate_limit_returns_429_and_retry_after(self):
+        self.rate_limit_patch.stop()
+        with (
+            patch(
+                "backend.main.consume_auth_rate_limit",
+                new_callable=AsyncMock,
+                side_effect=[0, 27],
+            ),
+            patch(
+                "backend.main.authenticate_analyst",
+                new_callable=AsyncMock,
+            ) as authenticate,
+        ):
+            response = self.client.post(
+                "/auth/login",
+                headers={"Origin": "http://localhost:3000"},
+                json={
+                    "email": "analyst@example.com",
+                    "password": "a-strong-password",
+                    "account_type": "professional",
+                },
+            )
+
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response.headers["retry-after"], "27")
+        authenticate.assert_not_awaited()
+
+    def test_cookie_authenticated_mutation_requires_trusted_origin(self):
+        self.client.cookies.set("upi_shield_session", "valid-session")
+        with patch(
+            "backend.main.revoke_session",
+            new_callable=AsyncMock,
+        ) as revoke_session:
+            response = self.client.post("/auth/logout", json={})
+            untrusted_response = self.client.post(
+                "/auth/logout",
+                headers={"Origin": "https://untrusted.example"},
+                json={},
+            )
+
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(untrusted_response.status_code, 403)
+        revoke_session.assert_not_awaited()
+
+    def test_native_mobile_bearer_logout_does_not_require_browser_origin(self):
+        user = SimpleNamespace(id=8)
+        with (
+            patch(
+                "backend.main.find_analyst_by_session",
+                new_callable=AsyncMock,
+                return_value=user,
+            ),
+            patch("backend.main.revoke_session", new_callable=AsyncMock) as revoke,
+            patch("backend.main.save_activity_event", new_callable=AsyncMock),
+        ):
+            response = self.client.post(
+                "/mobile/auth/logout",
+                headers={"Authorization": "Bearer native-session"},
+            )
+
+        self.assertEqual(response.status_code, 204)
+        revoke.assert_awaited_once_with("native-session")
 
     def test_logout_revokes_session_and_expires_cookie(self):
         user = SimpleNamespace(id=7)
@@ -539,7 +1169,7 @@ class AuthenticationRouteTests(unittest.TestCase):
 
         self.assertEqual(client_ip_address(request), "198.51.100.27")
 
-    def test_login_uses_secure_cross_origin_cookie_behind_https_proxy(self):
+    def test_mfa_completion_sets_secure_cookie_behind_https_proxy(self):
         user = SimpleNamespace(
             id=7,
             email="analyst@example.com",
@@ -548,9 +1178,13 @@ class AuthenticationRouteTests(unittest.TestCase):
         with (
             patch("backend.main.FRONTEND_ORIGINS", ("https://public.example",)),
             patch(
-                "backend.main.authenticate_analyst",
+                "backend.main.complete_mfa_challenge",
                 new_callable=AsyncMock,
-                return_value=user,
+                return_value={
+                    "purpose": "login",
+                    "client_type": "web",
+                    "user": user,
+                },
             ),
             patch(
                 "backend.main.create_session",
@@ -561,15 +1195,14 @@ class AuthenticationRouteTests(unittest.TestCase):
             patch("backend.main.record_login", new_callable=AsyncMock),
         ):
             response = self.client.post(
-                "/auth/login",
+                "/auth/mfa/complete",
                 headers={
                     "Origin": "https://public.example",
                     "X-Forwarded-Proto": "https",
                 },
                 json={
-                    "email": "analyst@example.com",
-                    "password": "a-strong-password",
-                    "account_type": "professional",
+                    "challenge_token": "c" * 54,
+                    "code": "123456",
                 },
             )
 
@@ -913,7 +1546,7 @@ class AuthenticationRouteTests(unittest.TestCase):
         self.assertIn("Android app reset code:\n" + "r" * 54, body)
         self.assertNotIn("/reset-password?token=", body)
 
-    def test_login_requires_successful_notification_before_creating_session(self):
+    def test_password_login_does_not_send_notification_before_mfa(self):
         user = SimpleNamespace(
             id=7,
             email="analyst@example.com",
@@ -925,11 +1558,7 @@ class AuthenticationRouteTests(unittest.TestCase):
                 new_callable=AsyncMock,
                 return_value=user,
             ),
-            patch(
-                "backend.main.send_email",
-                new_callable=AsyncMock,
-                side_effect=RuntimeError("SMTP unavailable"),
-            ),
+            patch("backend.main.send_email", new_callable=AsyncMock) as send_email,
             patch(
                 "backend.main.save_activity_event",
                 new_callable=AsyncMock,
@@ -949,9 +1578,11 @@ class AuthenticationRouteTests(unittest.TestCase):
                 },
             )
 
-        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("mfa_setup_required", response.json())
         self.assertNotIn("upi_shield_session", response.cookies)
         create_session.assert_not_awaited()
+        send_email.assert_not_awaited()
 
     def test_page_view_records_only_the_route_path(self):
         with patch(

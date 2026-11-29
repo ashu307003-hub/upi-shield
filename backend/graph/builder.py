@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from datetime import datetime, timezone
 from urllib.parse import urlparse
 
@@ -10,6 +11,8 @@ from ..db import (
     get_detections,
     neo4j_driver,
 )
+
+logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
@@ -126,25 +129,9 @@ def _observation_id(
 # ---------------------------------------------------------------------------
 
 async def init_schema() -> None:
-    import asyncio
-
-    last_error = None
-
-    for _ in range(6):
-        try:
-            async with neo4j_driver.session() as session:
-                for statement in SCHEMA:
-                    await session.run(statement)
-
-            return
-
-        except Exception as exc:
-            last_error = exc
-            await asyncio.sleep(2)
-
-    raise RuntimeError(
-        f"Neo4j schema initialization failed: {last_error}"
-    )
+    async with neo4j_driver.session() as session:
+        for statement in SCHEMA:
+            await session.run(statement)
 
 
 # ---------------------------------------------------------------------------
@@ -333,8 +320,8 @@ async def graph_snapshot() -> dict:
     This keeps the graph readable without losing evidence lineage.
     """
 
-    nodes: dict[str, dict] = {}
-    links: list[dict[str, str]] = []
+    neo4j_nodes: dict[str, dict] = {}
+    neo4j_links: list[dict[str, str]] = []
 
     try:
         async with neo4j_driver.session() as session:
@@ -381,21 +368,21 @@ async def graph_snapshot() -> dict:
             target_id = row["b_id"]
 
             if source_id:
-                nodes[str(source_id)] = {
+                neo4j_nodes[str(source_id)] = {
                     "id": str(source_id),
                     "type": row["a_label"],
                     "label": str(source_id),
                 }
 
             if target_id:
-                nodes[str(target_id)] = {
+                neo4j_nodes[str(target_id)] = {
                     "id": str(target_id),
                     "type": row["b_label"],
                     "label": str(target_id),
                 }
 
             if source_id and target_id:
-                links.append(
+                neo4j_links.append(
                     {
                         "source": str(source_id),
                         "target": str(target_id),
@@ -404,19 +391,20 @@ async def graph_snapshot() -> dict:
                 )
 
     except Exception:
-        # If Neo4j is temporarily unavailable,
-        # use PostgreSQL as the fallback projection.
-        pass
+        logger.exception("Neo4j graph snapshot failed; using PostgreSQL projection")
+    else:
+        if neo4j_nodes:
+            return {
+                "nodes": list(neo4j_nodes.values()),
+                "links": neo4j_links,
+            }
 
     # -----------------------------------------------------------------------
     # PostgreSQL fallback
     # -----------------------------------------------------------------------
 
-    if nodes:
-        return {
-            "nodes": list(nodes.values()),
-            "links": links,
-        }
+    nodes: dict[str, dict] = {}
+    links: list[dict[str, str]] = []
 
     async for db_session in get_db_session():
 

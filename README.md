@@ -52,7 +52,11 @@ python scripts/start_local.py --check
 python scripts/start_local.py
 ```
 
-The helper creates `.env` from `.env.example` if needed, checks that Docker is available, starts the Compose services, and prints the next commands for the backend and frontend.
+The helper creates an ignored `.env` with fresh, strong local credentials if
+needed, validates existing `.env` values without displaying them, checks Docker,
+and starts the Compose services. If existing credentials are missing or weak,
+the helper reports only the affected variable names; update them in `.env`.
+Host-published service ports bind to `127.0.0.1`, and Redis requires a password.
 
 ### 1. Infrastructure
 
@@ -63,11 +67,12 @@ docker compose ps
 
 ### 2. Environment
 
-```powershell
-Copy-Item .env.example .env
-```
-
-Keep the local development credentials in the example only for local development. Use strong secrets outside a disposable development environment.
+The bootstrap creates `.env` automatically. Do not copy `.env.example` over an
+existing `.env`: the example intentionally contains empty secret fields, while
+the bootstrap generates distinct PostgreSQL, Neo4j, Redis, admin API, and MFA
+encryption secrets. Keep `.env` private and never commit or share it. The
+`MFA_ENCRYPTION_KEY` setting reserves a key for future encrypted TOTP storage;
+MFA is not implemented by this setting.
 
 ### 3. Backend
 
@@ -139,20 +144,29 @@ integration.
 
 ### Android mobile app
 
-The Expo app in `mobile/` supports analyst sign-in, a dashboard with recent
-detections, pasted/shared links, and QR scanning. QR-embedded web links use the
-URL reputation check; supported `upi://pay` QR codes check the payee address
-against threat-intelligence data. The report shows a risk signal score, not a
+The Expo app in `mobile/` uses the website's green-and-light visual style and
+provides a mobile dashboard, saved website checks, website connections, profile
+details, and admin tools for approved admin accounts. It also supports pasted
+or shared links and native QR scanning. QR-embedded web links use the URL
+reputation check; supported `upi://pay` QR codes check the payee address against
+threat-intelligence data. The report shows a risk signal score, not a
 probability, and an unmatched payee is not verified safe. The app does not
 initiate payments, inspect bank-app transactions, or verify a displayed payee
 name with the payment network. One-time mobile link and QR checks are shown on
-the phone but are not added to the saved detection queue.
+the phone but are not added to the saved detection queue. Account registration
+and student ID-card upload remain web-dashboard workflows.
 
 The phone must use a publicly reachable HTTPS backend; `localhost` on Android
 means the phone, not the development PC. Create and verify the analyst account
-through the web dashboard first. In the app, enter the backend's HTTPS base URL
-and sign in. The mobile app stores the session token with Android secure
-storage.
+through the web dashboard first. The app's **Create an account** button opens
+the dashboard registration form in the browser. Both `EXPO_PUBLIC_API_URL` and
+`EXPO_PUBLIC_WEB_URL` are required build-time settings. Copy
+`mobile/.env.example` to `mobile/.env` and set both to the appropriate HTTP(S)
+origins before building. The app displays a configuration error rather than
+silently choosing a production endpoint when either value is missing or invalid.
+These public endpoint values are bundled into the app and are not secrets. Sign
+in directly in the app; the mobile app stores the session token with Android
+secure storage.
 
 #### Deploying on Render
 
@@ -162,18 +176,48 @@ the API web service and PostgreSQL database.
 
 In Render, create a new Blueprint from this repository and review the environment
 variables. Set `FRONTEND_ORIGINS` to the exact HTTPS web-dashboard origin and
-set `EMAIL_PROVIDER=brevo`, `BREVO_API_KEY`, and `REPORT_FROM_EMAIL` to a
-verified Brevo sender. Render Free blocks outbound SMTP ports 25, 465, and 587,
-so the API uses Brevo's HTTPS endpoint over port 443. The first
+set `EMAIL_PROVIDER=gmail_api`, `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`,
+`GMAIL_REFRESH_TOKEN`, and `REPORT_FROM_EMAIL` in the API service's environment.
+Set a unique, strong `MFA_ENCRYPTION_KEY` in the API service's environment as
+well (generate it with Render's secret-value generator where available). Keep
+the Render-managed `DATABASE_URL` and all OAuth/encryption secrets private. If
+you separately enable Neo4j or Redis in production, configure their credentials
+explicitly and use an authenticated Redis URL; the local Compose credentials
+are not production credentials.
+Enable the Gmail API in Google Cloud, configure OAuth consent, and create a
+Web application OAuth client with this authorized redirect URI:
+`http://127.0.0.1:8765/callback`. If the OAuth app is in Testing mode, add the
+sender mailbox under Google Auth Platform → Audience → Test users. Run
+`python scripts\gmail_oauth_setup.py`, enter the downloaded client JSON path,
+and authorize the sender mailbox in the browser. The helper uses a localhost
+callback and exchanges the authorization code directly with Google; do not use
+OAuth Playground. It saves the environment values to
+`~/upi-shield-gmail-api.env` without printing secrets. Copy them privately into
+Render's environment settings, then delete the local file and downloaded JSON.
+Set `REPORT_FROM_EMAIL` to that mailbox address, or to an address configured as
+its Gmail “Send mail as” alias. Render Free can use Gmail's HTTPS API without
+SMTP ports. The first
 `FRONTEND_ORIGINS` entry is used for links sent by email, so it must be the
 reachable dashboard URL rather than `localhost`.
-Do not put secrets in source control.
+Store OAuth secrets only in Render's environment settings, never in source
+control. If the Google OAuth consent screen remains in Testing mode, refresh
+tokens for Gmail scopes can expire after seven days; configure and publish the
+OAuth app as required for ongoing use.
+
+An API success means the mail provider accepted the request; it does not
+guarantee delivery to the inbox. The API logs provider acceptance or delivery
+errors without logging recipient addresses or credentials. If Gmail accepts a
+message but it does not arrive, check the sender mailbox's Sent folder and the
+recipient's spam folder. Password-reset requests intentionally return a generic
+success response even when no matching account exists; check the Render API
+logs for delivery errors before requesting another reset.
 
 PostgreSQL is required. Neo4j and Redis can be omitted for an initial mobile
 test, but graph features and background crawl jobs will be unavailable. After
 the API deploys, check `https://<api-service>.onrender.com/health`, then set
-`NEXT_PUBLIC_API_URL` to the API origin when building the dashboard and enter
-the same origin alone (without `/health`) in the mobile app.
+`NEXT_PUBLIC_API_URL` to the API origin when building the dashboard. Set the
+mobile API and web origins in `mobile/.env` before building the APK; users do
+not enter endpoint addresses in the app.
 
 To build a personal-test APK on Windows with Android Studio and its SDK installed:
 
@@ -194,9 +238,8 @@ secure distribution channel. Install it on a connected Android phone with
 
 For local SMTP testing with Mailpit, keep `EMAIL_PROVIDER=smtp` and configure
 `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_STARTTLS`,
-and `SMTP_USE_SSL` as appropriate. For Render Free, use Brevo's API key rather
-than SMTP credentials; the Brevo API key is distinct from its SMTP key and
-account password.
+and `SMTP_USE_SSL` as appropriate. Render Free uses Gmail's HTTPS API rather
+than Gmail SMTP because outbound SMTP ports are blocked.
 
 Accounts are stored in PostgreSQL, passwords are scrypt-hashed, and browser
 sessions use a seven-day HttpOnly cookie. Set `ADMIN_EMAILS` to a comma-separated
@@ -268,7 +311,9 @@ evidence is served as a download rather than executable page content.
 - `POST /mobile/auth/login` — sign in to the Android app and issue a bearer session
 - `POST /mobile/auth/logout` — revoke an Android app bearer session
 - `GET /mobile/dashboard` — authenticated mobile dashboard summary
+- `POST /mobile/captures` — save a website check for the signed-in mobile analyst
 - `POST /mobile/check-qr` — assess QR web links or UPI payee indicators
+- `GET /reference/payment-providers` — read the source-attributed provider directory
 - `POST /analytics/visit` — record an aggregate page-view route
 - `GET /admin/overview` — read admin-only account, visit, login, and feature metrics
 - `GET /admin/users` — read admin-only account profiles and login counts
@@ -302,6 +347,26 @@ The baseline score combines:
 - domain intelligence: 20%
 
 The dashboard exposes component scores and reasons so an analyst can challenge or validate a verdict. A single indicator is not treated as proof of maliciousness.
+
+## Provider reference data
+
+The India-first provider directory is maintained in
+`backend/reference_data/india_payment_providers.json` and is served by
+`GET /reference/payment-providers`. Every verified domain or UPI handle links
+to a dated source record. Candidate UPI suffixes without an official source are
+shown as unverified and are excluded from matching. The directory is a
+curated snapshot, not an exhaustive or live registry; provider metadata is
+bundled with the API image and updates take effect after a new deployment.
+
+A matching domain or UPI handle is attribution evidence only. It does not
+establish NPCI/RBI approval, authenticate an installed app, verify a website
+page, redirect, payment request, UPI recipient, or account owner, and it does
+not lower a risk score. Unknown providers remain unknown, not safe. Entries
+without a source supporting that specific provider or product association
+remain unverified and excluded from matching. A verified app/provider name
+does not automatically verify its UPI suffix. The directory is not refreshed
+by runtime scraping. It does not train a machine-learning model; it provides
+reviewable reference data for explanations and reporting.
 
 ## Security boundary
 

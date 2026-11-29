@@ -5,10 +5,9 @@ import {
   connectionReasonLabel,
   verdictLabel,
 } from "../../lib/presentation";
-
-const API =
-  process.env.NEXT_PUBLIC_API_URL ??
-  "http://localhost:8000";
+import { detectionsApi } from "../../lib/api/detections";
+import { graphApi } from "../../lib/api/graph";
+import { ApiError, apiUrl } from "../../lib/api/client";
 
 type Detection = {
   id: number;
@@ -21,6 +20,17 @@ type Detection = {
   screenshot: string;
   dom: string;
   created_at?: string;
+};
+
+type ProviderReference = {
+  id: string;
+  name: string;
+  matched_value: string;
+  reviewed_on: string;
+  sources: {
+    name: string;
+    url: string;
+  }[];
 };
 
 type GraphNode = {
@@ -59,7 +69,7 @@ function percent(value: unknown) {
 }
 
 function score(value: unknown) {
-  return `${(Number(value ?? 0) * 100).toFixed(0)}%`;
+  return `${(Number(value ?? 0) * 100).toFixed(0)} / 100`;
 }
 
 function boolLabel(value: unknown) {
@@ -255,59 +265,29 @@ export default function Detail() {
 
   const [graphLoading, setGraphLoading] =
     useState(false);
+  const [graphError, setGraphError] = useState("");
 
   async function loadGraphIntelligence() {
     setGraphLoading(true);
+    setGraphError("");
 
     try {
-      const [graphResponse, campaignResponse] =
-        await Promise.all([
-          fetch(`${API}/graph`, {
-            credentials: "include",
-          }),
-          fetch(`${API}/graph/clusters`, {
-            credentials: "include",
-          }),
-        ]);
+      const [graph, campaignData] = await Promise.all([
+        graphApi.graph<{ nodes?: GraphNode[]; links?: GraphLink[] }>(),
+        graphApi.clusters<{ clusters?: Campaign[] }>(),
+      ]);
 
-      if (graphResponse.ok) {
-        const graph =
-          await graphResponse.json();
-
-        setGraphNodes(
-          Array.isArray(graph.nodes)
-            ? graph.nodes
-            : []
-        );
-
-        setGraphLinks(
-          Array.isArray(graph.links)
-            ? graph.links
-            : []
-        );
-      } else {
-        setGraphNodes([]);
-        setGraphLinks([]);
-      }
-
-      if (campaignResponse.ok) {
-        const campaignData =
-          await campaignResponse.json();
-
-        setCampaigns(
-          Array.isArray(
-            campaignData.clusters
-          )
-            ? campaignData.clusters
-            : []
-        );
-      } else {
-        setCampaigns([]);
-      }
-    } catch {
-      setGraphNodes([]);
-      setGraphLinks([]);
-      setCampaigns([]);
+      setGraphNodes(Array.isArray(graph.nodes) ? graph.nodes : []);
+      setGraphLinks(Array.isArray(graph.links) ? graph.links : []);
+      setCampaigns(
+        Array.isArray(campaignData.clusters) ? campaignData.clusters : []
+      );
+    } catch (error: unknown) {
+      setGraphError(
+        error instanceof Error
+          ? error.message
+          : "Could not load website connections."
+      );
     } finally {
       setGraphLoading(false);
     }
@@ -320,31 +300,16 @@ export default function Detail() {
 
     loadGraphIntelligence();
 
-    fetch(
-      `${API}/detections/${router.query.id}`,
-      {
-        credentials: "include",
-      }
-    )
-      .then(async (r) => {
-        const p = await r.json();
-
-        if (!r.ok) {
-          throw Error(
-            r.status === 404
-              ? "We couldn’t find this website check."
-              : "We couldn’t load this website check. Refresh the page and try again."
-          );
-        }
-
-        return p;
-      })
+    detectionsApi
+      .get<Detection>(String(router.query.id))
       .then(setD)
-      .catch((e) =>
+      .catch((e: unknown) =>
         setErr(
-          e instanceof Error
-            ? e.message
-            : "We couldn’t load this website check. Please try again."
+          e instanceof ApiError && e.status === 404
+            ? "We couldn’t find this website check."
+            : e instanceof Error
+              ? e.message
+              : "We couldn’t load this website check. Please try again."
         )
       );
   }, [router.query.id]);
@@ -374,7 +339,10 @@ export default function Detail() {
   const reasons =
     d?.evidence?.reasons ?? [];
 
-  const riskPercent = d
+  const providerReferences: ProviderReference[] =
+    d?.evidence?.provider_references ?? [];
+
+  const riskScorePoints = d
     ? Math.round(Number(d.score) * 100)
     : 0;
 
@@ -386,10 +354,10 @@ export default function Detail() {
     return {
       width: `${Math.max(
         0,
-        Math.min(100, riskPercent)
+        Math.min(100, riskScorePoints)
       )}%`,
     };
-  }, [d, riskPercent]);
+  }, [d, riskScorePoints]);
 
   const hostname =
     normalizeText(
@@ -532,13 +500,13 @@ export default function Detail() {
             href="/"
             className="button"
           >
-            ← Back to website checks
+            Back to website checks
           </Link>
 
           {d && (
             <a
               className="button primary"
-              href={`${API}/detections/${d.id}/report`}
+              href={apiUrl(`/detections/${d.id}/report`)}
               target="_blank"
               rel="noreferrer"
             >
@@ -585,7 +553,7 @@ export default function Detail() {
 
                 <div className="assessment-score">
                   <strong>
-                    {riskPercent}%
+                    {riskScorePoints} / 100
                   </strong>
 
                   <span>
@@ -618,7 +586,7 @@ export default function Detail() {
                   {String(
                     d.evidence
                       ?.phash_distance ??
-                      "—"
+                      "Not available"
                   )}
                 </strong>
               </div>
@@ -631,7 +599,7 @@ export default function Detail() {
                     ? new Date(
                         d.created_at
                       ).toLocaleString()
-                    : "—"}
+                    : "Not available"}
                 </strong>
               </div>
 
@@ -640,7 +608,7 @@ export default function Detail() {
 
                 <strong>
                   {domainIntel?.scheme ??
-                    "—"}
+                    "Not available"}
                 </strong>
               </div>
             </div>
@@ -671,7 +639,7 @@ export default function Detail() {
               {shot ? (
                 <div className="screenshot-frame">
                   <img
-                    src={`${API}/artifacts/${shot}`}
+                    src={apiUrl(`/artifacts/${encodeURIComponent(shot)}`)}
                     crossOrigin="use-credentials"
                     alt="Website screenshot from this check"
                   />
@@ -682,6 +650,39 @@ export default function Detail() {
                 </div>
               )}
             </section>
+
+            {providerReferences.length ? (
+              <section className="panel detail-card">
+                <div className="section-heading">
+                  <div>
+                    <div className="eyebrow">SOURCE-BACKED REFERENCE</div>
+                    <h2>Provider attribution</h2>
+                  </div>
+                </div>
+                <p className="muted-note">
+                  A domain match is attribution evidence only. It does not
+                  establish regulatory approval or verify this page or its
+                  payment flow.
+                </p>
+                {providerReferences.map((reference) => (
+                  <div className="provider-reference" key={`${reference.id}-${reference.matched_value}`}>
+                    <strong>{reference.name}</strong>
+                    <span>{reference.matched_value}</span>
+                    <small>Reference reviewed {reference.reviewed_on}</small>
+                    {reference.sources.map((source) => (
+                      <a
+                        href={source.url}
+                        key={source.url}
+                        rel="noopener noreferrer"
+                        target="_blank"
+                      >
+                        {source.name}
+                      </a>
+                    ))}
+                  </div>
+                ))}
+              </section>
+            ) : null}
 
             <section className="panel detail-card">
               <div className="section-heading">
@@ -921,7 +922,7 @@ export default function Detail() {
                   </span>
 
                   <strong>
-                    {d.score.toFixed(2)}
+                    {riskScorePoints} / 100
                   </strong>
                 </div>
 
@@ -1163,11 +1164,11 @@ export default function Detail() {
               <div className="investigation-action">
                 <a
                   className="button primary"
-                  href={`${API}/detections/${d.id}/report`}
+                  href={apiUrl(`/detections/${d.id}/report`)}
                   target="_blank"
                   rel="noreferrer"
                 >
-                  Download report →
+                  Download report
                 </a>
               </div>
             </section>
@@ -1198,7 +1199,7 @@ export default function Detail() {
 
                 <strong>
                   {domainIntel.hostname ??
-                    "—"}
+                    "Not available"}
                 </strong>
               </div>
 
@@ -1222,7 +1223,7 @@ export default function Detail() {
                     ? dns.addresses.join(
                         ", "
                       )
-                    : "—"}
+                    : "Not available"}
                 </strong>
               </div>
 
@@ -1243,7 +1244,7 @@ export default function Detail() {
 
                 <strong>
                   {lexical.url_length ??
-                    "—"}
+                    "Not available"}
                 </strong>
               </div>
 
@@ -1254,7 +1255,7 @@ export default function Detail() {
 
                 <strong>
                   {lexical.hostname_length ??
-                    "—"}
+                    "Not available"}
                 </strong>
               </div>
 
@@ -1265,7 +1266,7 @@ export default function Detail() {
 
                 <strong>
                   {lexical.subdomain_count ??
-                    "—"}
+                    "Not available"}
                 </strong>
               </div>
 
@@ -1276,7 +1277,7 @@ export default function Detail() {
 
                 <strong>
                   {lexical.digit_count ??
-                    "—"}
+                    "Not available"}
                 </strong>
               </div>
 
@@ -1287,7 +1288,7 @@ export default function Detail() {
 
                 <strong>
                   {lexical.hyphen_count ??
-                    "—"}
+                    "Not available"}
                 </strong>
               </div>
 
@@ -1339,11 +1340,15 @@ export default function Detail() {
                 href="/graph"
                 className="button"
               >
-                See website connections →
+                See website connections
               </Link>
             </div>
 
-            {graphLoading ? (
+            {graphError ? (
+              <div className="empty" role="alert">
+                {graphError}
+              </div>
+            ) : graphLoading ? (
               <div className="empty">
                 Loading website connections…
               </div>
@@ -1592,7 +1597,7 @@ export default function Detail() {
                                   href="/graph"
                                   className="stat-label"
                                 >
-                                  View connections →
+                                  View connections
                                 </Link>
                               </div>
                             </div>
@@ -1601,10 +1606,6 @@ export default function Detail() {
                       )
                   ) : (
                     <div className="campaign-empty">
-                      <div className="campaign-empty-icon">
-                        ◎
-                      </div>
-
                       <div>
                         <strong>
                           No related group found

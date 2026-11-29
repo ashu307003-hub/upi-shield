@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
+import logging
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -10,6 +11,7 @@ from PIL import Image
 
 
 BRANDS_DIR = Path(__file__).parents[2] / "brands"
+logger = logging.getLogger(__name__)
 
 
 # ============================================================
@@ -84,7 +86,7 @@ def perceptual_hash(
 
 def _ocr_text(
     path: str | Path,
-) -> str:
+) -> tuple[str, str | None]:
     """
     Extract visible text from a screenshot.
 
@@ -101,10 +103,11 @@ def _ocr_text(
                 image
             )
 
-        return text[:6000]
+        return text[:6000], None
 
     except Exception:
-        return ""
+        logger.exception("OCR extraction failed for screenshot %s", path)
+        return "", "OCR could not run; OCR evidence was omitted."
 
 
 def _normalise_ocr(text: str) -> set[str]:
@@ -170,6 +173,11 @@ def _layout_signature(
         return array.flatten()
 
     except (OSError, ValueError):
+        logger.warning(
+            "Layout feature extraction failed for image %s",
+            path,
+            exc_info=True,
+        )
         return None
 
 
@@ -248,12 +256,13 @@ def _embedding_model():
         return model, transform, torch
 
     except Exception:
+        logger.exception("Deep image embedding model could not be loaded")
         return None
 
 
 def _image_embedding(
     path: str | Path,
-) -> np.ndarray | None:
+) -> tuple[np.ndarray | None, str | None]:
     """
     Generate a normalized image embedding.
 
@@ -264,7 +273,11 @@ def _image_embedding(
     loaded = _embedding_model()
 
     if loaded is None:
-        return None
+        return (
+            None,
+            "Deep image embedding model is unavailable; "
+            "embedding evidence was omitted.",
+        )
 
     model, transform, torch = loaded
 
@@ -290,14 +303,21 @@ def _image_embedding(
         )
 
         if norm <= 1e-12:
-            return None
+            return None, "Deep image embedding produced no usable vector."
 
         return (
             embedding / norm
-        ).astype(np.float32)
+        ).astype(np.float32), None
 
     except Exception:
-        return None
+        logger.exception(
+            "Deep image embedding failed for screenshot %s",
+            path,
+        )
+        return (
+            None,
+            "Deep image embedding failed; embedding evidence was omitted.",
+        )
 
 
 # ============================================================
@@ -305,7 +325,7 @@ def _image_embedding(
 # ============================================================
 
 @lru_cache(maxsize=1)
-def _brand_reference_features():
+def _brand_reference_features() -> tuple[dict[str, list[dict]], list[str]]:
     """
     Pre-compute visual features for brand references.
 
@@ -316,9 +336,10 @@ def _brand_reference_features():
         str,
         list[dict],
     ] = {}
+    warnings: list[str] = []
 
     if not BRANDS_DIR.exists():
-        return references
+        return references, ["No visual brand reference images are configured."]
 
     for brand_dir in BRANDS_DIR.iterdir():
 
@@ -331,6 +352,16 @@ def _brand_reference_features():
             "*.png"
         ):
             try:
+                layout = _layout_signature(image_path)
+                embedding, embedding_warning = _image_embedding(
+                    image_path
+                )
+                if layout is None:
+                    warnings.append(
+                        "Some brand reference layout features could not be extracted."
+                    )
+                if embedding_warning:
+                    warnings.append(embedding_warning)
                 references.setdefault(
                     brand,
                     [],
@@ -339,21 +370,25 @@ def _brand_reference_features():
                         "path": str(
                             image_path
                         ),
-                        "layout":
-                            _layout_signature(
-                                image_path
-                            ),
-                        "embedding":
-                            _image_embedding(
-                                image_path
-                            ),
+                        "layout": layout,
+                        "embedding": embedding,
                     }
                 )
 
             except Exception:
+                logger.exception(
+                    "Brand reference image features could not be extracted from %s",
+                    image_path,
+                )
+                warnings.append(
+                    "Some brand reference images could not be processed."
+                )
                 continue
 
-    return references
+    if not any(references.values()):
+        warnings.append("No usable visual brand reference images are available.")
+
+    return references, list(dict.fromkeys(warnings))
 
 
 # ============================================================
@@ -450,19 +485,30 @@ def phash_match(
             "visual_similarity": 0.0,
             "reference_count": 0,
             "error": str(error),
+            "analysis_warnings": [],
         }
 
-    ocr_text = _ocr_text(path)
+    analysis_warnings: list[str] = []
+    ocr_text, ocr_warning = _ocr_text(path)
+    if ocr_warning:
+        analysis_warnings.append(ocr_warning)
 
     suspect_layout = _layout_signature(
         path
     )
+    if suspect_layout is None:
+        analysis_warnings.append(
+            "Screenshot layout features could not be extracted."
+        )
 
-    suspect_embedding = _image_embedding(
+    suspect_embedding, embedding_warning = _image_embedding(
         path
     )
+    if embedding_warning:
+        analysis_warnings.append(embedding_warning)
 
-    references = _brand_reference_features()
+    references, reference_warnings = _brand_reference_features()
+    analysis_warnings.extend(reference_warnings)
 
     best = None
 
@@ -727,6 +773,8 @@ def phash_match(
             "reference_count":
                 reference_count,
         }
+
+    result["analysis_warnings"] = list(dict.fromkeys(analysis_warnings))
 
     # --------------------------------------------------------
     # Official domain brand attribution

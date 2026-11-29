@@ -2,9 +2,7 @@ import Link from "next/link";
 import { Fragment, useEffect, useRef, useState } from "react";
 import * as d3 from "d3";
 import { connectionReasonLabel } from "../lib/presentation";
-
-const API =
-  process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+import { graphApi } from "../lib/api/graph";
 
 type Node = d3.SimulationNodeDatum & {
   id: string;
@@ -98,40 +96,42 @@ export default function Graph() {
 
   const [loadingClusters, setLoadingClusters] =
     useState(true);
+  const [loadError, setLoadError] = useState("");
 
   /*
    * Load infrastructure graph + campaign clusters.
    */
   useEffect(() => {
+    let active = true;
     Promise.all([
-      fetch(`${API}/graph`, { credentials: "include" }).then((response) =>
-        response.json()
-      ),
-
-      fetch(`${API}/graph/clusters`, { credentials: "include" }).then((response) =>
-        response.json()
-      ),
+      graphApi.graph<GraphResponse>(),
+      graphApi.clusters<ClusterResponse>(),
     ])
       .then(
         ([graphData, clusterData]: [
           GraphResponse,
           ClusterResponse
         ]) => {
+          if (!active) return;
           setGraph(graphData);
           setClusters(clusterData.clusters ?? []);
         }
       )
-      .catch(() => {
-        setGraph({
-          nodes: [],
-          links: [],
-        });
-
-        setClusters([]);
+      .catch((error: unknown) => {
+        if (!active) return;
+        setLoadError(
+          error instanceof Error
+            ? error.message
+            : "Could not load website connections. Please try again."
+        );
       })
       .finally(() => {
-        setLoadingClusters(false);
+        if (active) setLoadingClusters(false);
       });
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   /*
@@ -461,7 +461,7 @@ export default function Graph() {
           href="/"
           className="button"
         >
-          ← Back to website checks
+          Back to website checks
         </Link>
       </header>
 
@@ -513,7 +513,11 @@ export default function Graph() {
           </div>
         </div>
 
-        {loadingClusters ? (
+        {loadError ? (
+          <div className="graph-help" role="alert">
+            {loadError}
+          </div>
+        ) : loadingClusters ? (
           <div className="graph-help">
             Loading groups…
           </div>
@@ -653,7 +657,7 @@ export default function Graph() {
                                   "#426951",
                               }}
                             >
-                              ✓ {connectionReasonLabel(item)}
+                              {connectionReasonLabel(item)}
                             </div>
                           )
                         )}

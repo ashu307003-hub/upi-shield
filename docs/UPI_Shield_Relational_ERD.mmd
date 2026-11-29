@@ -1,0 +1,67 @@
+erDiagram
+    ANALYST_USER {
+        int id PK
+        string email UK
+        string password_hash
+        string full_name
+        string mobile_number
+        string account_type
+        bool is_verified
+        datetime last_login_at
+        datetime created_at
+    }
+    EMAIL_VERIFICATION_TOKEN {
+        int id PK
+        string token_hash UK
+        int user_id FK
+        datetime expires_at
+        datetime issued_at
+    }
+    PASSWORD_RESET_TOKEN {
+        int id PK
+        string token_hash UK
+        int user_id FK
+        datetime expires_at
+        datetime issued_at
+    }
+    ANALYST_SESSION {
+        int id PK
+        string token_hash UK
+        int user_id FK
+        datetime expires_at
+    }
+    ACTIVITY_EVENT {
+        int id PK
+        int user_id FK
+        string event_type
+        json event_metadata
+        datetime created_at
+    }
+    DETECTION_RECORD {
+        int id PK
+        string url
+        string brand
+        float score
+        string verdict
+        string screenshot
+        string dom
+        json signals
+        json evidence
+        datetime created_at
+    }
+    THREAT_INTEL_RECORD {
+        int id PK
+        string indicator_id UK
+        string indicator_type
+        text indicator
+        string source
+        float confidence
+        datetime first_seen
+        datetime last_seen
+        text tags
+    }
+
+    ANALYST_USER ||--o{ EMAIL_VERIFICATION_TOKEN : has
+    ANALYST_USER ||--o| PASSWORD_RESET_TOKEN : has
+    ANALYST_USER ||--o{ ANALYST_SESSION : opens
+    ANALYST_USER o|--o{ ACTIVITY_EVENT : creates

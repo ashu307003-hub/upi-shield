@@ -1,0 +1,70 @@
+flowchart LR
+    analyst["Security Analyst"]
+    admin["Administrator"]
+
+    subgraph clients["Client Applications"]
+        web["Web Dashboard<br/>Next.js + React"]
+        mobile["Android App<br/>Expo + React Native"]
+        extension["Browser Extension<br/>Chrome / Edge"]
+    end
+
+    subgraph backend["UPI Shield Backend"]
+        api["FastAPI REST API"]
+        auth["Authentication<br/>and Authorization"]
+        intake["URL / Screenshot / QR<br/>Input"]
+        capture["Authorized Page Capture<br/>Playwright"]
+        analysis["Detection and Risk Analysis<br/>Visual + DOM + URL + Domain"]
+        intel["Threat Intelligence<br/>Lookup and Ingestion"]
+        graphlogic["Infrastructure Graph<br/>and Clustering"]
+        reports["Evidence and PDF<br/>Report Generation"]
+        adminops["Admin and Activity<br/>Operations"]
+    end
+
+    subgraph data["Data and Infrastructure"]
+        postgres[("PostgreSQL<br/>Users, Sessions, Detections,<br/>Threat Intel, Activity")]
+        neo4j[("Neo4j<br/>Infrastructure Graph")]
+        evidence[("Evidence Files<br/>Screenshots, DOM, Reports")]
+        redis[("Redis<br/>Optional Queue / Cache")]
+    end
+
+    email["Email Provider<br/>SMTP / Brevo"]
+
+    analyst --> web
+    analyst --> mobile
+    analyst --> extension
+    admin --> web
+
+    web -->|"HTTPS / JSON"| api
+    mobile -->|"HTTPS / JSON"| api
+    extension -->|"Session-authenticated check"| api
+
+    api --> auth
+    auth --> postgres
+    auth --> email
+    api --> intake
+    intake --> capture
+    intake --> analysis
+    capture --> analysis
+    analysis --> intel
+    analysis --> postgres
+    capture --> evidence
+    analysis --> evidence
+    api --> intel
+    api --> graphlogic
+    graphlogic --> neo4j
+    graphlogic --> postgres
+    api --> reports
+    reports --> postgres
+    reports --> evidence
+    api --> adminops
+    adminops --> postgres
+    api -. optional jobs .-> redis
+
+    classDef client fill:#eaf2ff,stroke:#2563eb,color:#172554,stroke-width:1.5px;
+    classDef service fill:#ecfdf5,stroke:#059669,color:#064e3b,stroke-width:1.5px;
+    classDef storage fill:#fff7ed,stroke:#ea580c,color:#431407,stroke-width:1.5px;
+    classDef external fill:#f5f3ff,stroke:#7c3aed,color:#2e1065,stroke-width:1.5px;
+    class web,mobile,extension client;
+    class api,auth,intake,capture,analysis,intel,graphlogic,reports,adminops service;
+    class postgres,neo4j,evidence,redis storage;
+    class email external;

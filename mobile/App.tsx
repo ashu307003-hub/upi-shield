@@ -4,6 +4,7 @@ import { useShareIntent } from "expo-share-intent";
 import { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -12,26 +13,48 @@ import {
   View,
 } from "react-native";
 import {
+  AdminOverview,
+  AdminUser,
+  AdminEvent,
   Analyst,
   checkLink,
   checkQr,
+  completeMfa,
+  confirmMfa,
+  captureWebsite,
   Dashboard,
+  getAdminData,
   getAnalyst,
   getDashboard,
+  getGraph,
+  getGraphClusters,
+  GraphCluster,
+  GraphSnapshot,
   login,
+  LoginResult,
   logout,
-  readSavedApiUrl,
+  MfaCompletionResult,
   readSessionToken,
   RiskResult,
   resetPassword,
   requestPasswordReset,
-  saveApiUrl,
+  WebsiteDetection,
 } from "./src/api";
+import { resolveMobileEndpoints } from "./src/config";
 
-const DEFAULT_API_URL =
-  process.env.EXPO_PUBLIC_API_URL ?? "https://upi-shield-api-egbl.onrender.com";
+const mobileEndpoints = resolveMobileEndpoints(
+  process.env.EXPO_PUBLIC_API_URL,
+  process.env.EXPO_PUBLIC_WEB_URL,
+);
 
-type Screen = "dashboard" | "check" | "scan" | "settings";
+type Screen =
+  | "dashboard"
+  | "check"
+  | "scan"
+  | "connections"
+  | "profile"
+  | "admin"
+  | "settings";
 
 function extractSharedLink(value: string | null | undefined): string {
   if (!value) return "";
@@ -49,13 +72,19 @@ function extractSharedLink(value: string | null | undefined): string {
 export default function App() {
   const { hasShareIntent, shareIntent, resetShareIntent } = useShareIntent();
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
-  const [apiUrl, setApiUrl] = useState("");
-  const [apiInput, setApiInput] = useState("");
+  const { apiUrl, webUrl, configurationError } = mobileEndpoints;
   const [token, setToken] = useState<string | null>(null);
   const [user, setUser] = useState<Analyst | null>(null);
   const [screen, setScreen] = useState<Screen>("dashboard");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [mfaChallenge, setMfaChallenge] = useState<
+    Extract<LoginResult, { kind: "mfa" }> | null
+  >(null);
+  const [mfaCode, setMfaCode] = useState("");
+  const [mfaRecoveryCodes, setMfaRecoveryCodes] = useState<string[]>([]);
+  const [mfaAcknowledgementToken, setMfaAcknowledgementToken] = useState("");
+  const [recoveryCodesSaved, setRecoveryCodesSaved] = useState(false);
   const [isRequestingReset, setIsRequestingReset] = useState(false);
   const [resetRequestSent, setResetRequestSent] = useState(false);
   const [resetCompleted, setResetCompleted] = useState(false);
@@ -65,8 +94,19 @@ export default function App() {
   const [accountType, setAccountType] =
     useState<Analyst["account_type"]>("professional");
   const [target, setTarget] = useState("");
+  const [brandKeywords, setBrandKeywords] = useState("");
   const [result, setResult] = useState<RiskResult | null>(null);
+  const [websiteDetection, setWebsiteDetection] =
+    useState<WebsiteDetection | null>(null);
   const [dashboard, setDashboard] = useState<Dashboard | null>(null);
+  const [graph, setGraph] = useState<GraphSnapshot | null>(null);
+  const [clusters, setClusters] = useState<GraphCluster[]>([]);
+  const [adminData, setAdminData] = useState<{
+    overview: AdminOverview;
+    users: AdminUser[];
+    events: AdminEvent[];
+  } | null>(null);
+  const [screenLoading, setScreenLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [scanned, setScanned] = useState(false);
   const [error, setError] = useState("");
@@ -76,21 +116,22 @@ export default function App() {
   useEffect(() => {
     let active = true;
     async function restore() {
+      if (configurationError) {
+        if (active) setReady(true);
+        return;
+      }
       try {
-        const [savedUrl, savedToken] = await Promise.all([
-          readSavedApiUrl(),
-          readSessionToken(),
-        ]);
+        const savedToken = await readSessionToken();
         if (!active) return;
-        setApiUrl(savedUrl);
-        setApiInput(savedUrl || DEFAULT_API_URL);
-        if (savedUrl && savedToken) {
-          setToken(savedToken);
-          const analyst = await getAnalyst(savedUrl, savedToken);
-          if (active) setUser(analyst);
+        if (savedToken) {
+          const analyst = await getAnalyst(apiUrl, savedToken);
+          if (active) {
+            setToken(savedToken);
+            setUser(analyst);
+          }
         }
       } catch {
-        if (active) setError("Could not reconnect. Check the API address and sign in again.");
+        if (active) setError("Could not reconnect. Check your connection and sign in again.");
       } finally {
         if (active) setReady(true);
       }
@@ -99,7 +140,7 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [apiUrl, configurationError]);
 
   useEffect(() => {
     if (!hasShareIntent) return;
@@ -136,11 +177,58 @@ export default function App() {
     };
   }, [apiUrl, token, user]);
 
+  useEffect(() => {
+    if (!token || !apiUrl) return;
+    const activeApiUrl = apiUrl;
+    const activeToken = token;
+    let active = true;
+
+    async function loadScreenData() {
+      try {
+        setScreenLoading(true);
+        setError("");
+        if (screen === "connections") {
+          const [graphData, clusterData] = await Promise.all([
+            getGraph(activeApiUrl, activeToken),
+            getGraphClusters(activeApiUrl, activeToken),
+          ]);
+          if (active) {
+            setGraph(graphData);
+            setClusters(clusterData.clusters);
+          }
+        } else if (screen === "admin" && user?.is_admin) {
+          const data = await getAdminData(activeApiUrl, activeToken);
+          if (active) setAdminData(data);
+        }
+      } catch (loadError: unknown) {
+        if (active) {
+          setError(
+            loadError instanceof Error
+              ? loadError.message
+              : "Could not load this page.",
+          );
+        }
+      } finally {
+        if (active) setScreenLoading(false);
+      }
+    }
+
+    if (screen === "connections" || (screen === "admin" && user?.is_admin)) {
+      void loadScreenData();
+    }
+    return () => {
+      active = false;
+    };
+  }, [apiUrl, screen, token, user?.is_admin]);
+
   const title = useMemo(() => {
-    if (screen === "check") return "Check a link";
+    if (screen === "check") return "Check a website";
     if (screen === "scan") return "Scan a QR code";
+    if (screen === "connections") return "Website connections";
+    if (screen === "profile") return "My profile";
+    if (screen === "admin") return "Admin tools";
     if (screen === "settings") return "Settings";
-    return "UPI Shield";
+    return "Website checks";
   }, [screen]);
 
   async function handleLogin() {
@@ -148,12 +236,15 @@ export default function App() {
     setNotice("");
     setBusy(true);
     try {
-      const savedUrl = await saveApiUrl(apiInput);
-      setApiUrl(savedUrl);
-      const session = await login(savedUrl, email, password, accountType);
-      setToken(session.sessionToken);
-      setUser(session.user);
+      const result = await login(apiUrl, email, password, accountType);
       setPassword("");
+      if (result.kind === "mfa") {
+        setMfaChallenge(result);
+        setMfaCode("");
+        return;
+      }
+      setToken(result.sessionToken);
+      setUser(result.user);
       setScreen("dashboard");
     } catch (loginError: unknown) {
       setError(
@@ -166,14 +257,92 @@ export default function App() {
     }
   }
 
+  async function handleMfaCompletion(result: MfaCompletionResult) {
+    if (result.kind === "setup") {
+      setMfaChallenge(null);
+      setMfaRecoveryCodes(result.recoveryCodes);
+      setMfaAcknowledgementToken(result.acknowledgementToken);
+      setRecoveryCodesSaved(false);
+      setMfaCode("");
+      return;
+    }
+    setMfaChallenge(null);
+    setMfaRecoveryCodes([]);
+    setMfaAcknowledgementToken("");
+    setToken(result.sessionToken);
+    setUser(result.user);
+    setMfaCode("");
+    setScreen("dashboard");
+  }
+
+  async function handleMfaVerify() {
+    if (!mfaChallenge || !mfaCode.trim()) return;
+    setError("");
+    setNotice("");
+    setBusy(true);
+    try {
+      await handleMfaCompletion(
+        await completeMfa(apiUrl, mfaChallenge.challengeToken, mfaCode.trim()),
+      );
+    } catch (mfaError: unknown) {
+      setError(
+        mfaError instanceof Error
+          ? mfaError.message
+          : "Could not verify your multi-factor code.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleMfaConfirm() {
+    if (!mfaAcknowledgementToken || !recoveryCodesSaved) return;
+    setError("");
+    setNotice("");
+    setBusy(true);
+    try {
+      const session = await confirmMfa(apiUrl, mfaAcknowledgementToken);
+      setToken(session.sessionToken);
+      setUser(session.user);
+      setMfaRecoveryCodes([]);
+      setMfaAcknowledgementToken("");
+      setRecoveryCodesSaved(false);
+      setScreen("dashboard");
+    } catch (mfaError: unknown) {
+      setError(
+        mfaError instanceof Error
+          ? mfaError.message
+          : "Could not finish multi-factor setup.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCreateAccount() {
+    setError("");
+    setNotice("");
+    try {
+      const registrationUrl = new URL(
+        "/login?mode=register",
+        webUrl,
+      ).toString();
+      await Linking.openURL(registrationUrl);
+    } catch (linkError: unknown) {
+      setError(
+        linkError instanceof Error
+          ? `Could not open account creation: ${linkError.message}`
+          : "Could not open account creation. Try again.",
+      );
+    }
+  }
+
   async function handlePasswordResetRequest() {
     setError("");
     setNotice("");
     setBusy(true);
     try {
-      const savedUrl = await saveApiUrl(apiInput);
-      setApiUrl(savedUrl);
-      await requestPasswordReset(savedUrl, email);
+      await requestPasswordReset(apiUrl, email);
       setResetRequestSent(true);
       setNotice(
         "If an account exists for that email, a link and one-time code will be sent. Open the link in a browser or enter the code below.",
@@ -203,9 +372,7 @@ export default function App() {
 
     setBusy(true);
     try {
-      const savedUrl = await saveApiUrl(apiInput);
-      setApiUrl(savedUrl);
-      const message = await resetPassword(savedUrl, resetToken, newPassword);
+      const message = await resetPassword(apiUrl, resetToken, newPassword);
       setResetCompleted(true);
       setPassword("");
       setNewPassword("");
@@ -241,6 +408,40 @@ export default function App() {
     }
   }
 
+  async function handleWebsiteCapture() {
+    if (!token || !apiUrl) return;
+    setError("");
+    setNotice("");
+    setBusy(true);
+    setWebsiteDetection(null);
+    try {
+      const detection = await captureWebsite(
+        apiUrl,
+        token,
+        target,
+        brandKeywords
+          .split(",")
+          .map((keyword) => keyword.trim())
+          .filter(Boolean),
+      );
+      setWebsiteDetection(detection);
+      setNotice("Website check saved to your dashboard.");
+      try {
+        setDashboard(await getDashboard(apiUrl, token));
+      } catch {
+        setError("Website check saved, but the dashboard could not be refreshed.");
+      }
+    } catch (captureError: unknown) {
+      setError(
+        captureError instanceof Error
+          ? captureError.message
+          : "Could not check this website.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleQrScan(data: string) {
     if (!token || !apiUrl || scanned) return;
     setScanned(true);
@@ -262,50 +463,43 @@ export default function App() {
   }
 
   async function handleLogout() {
+    setError("");
     if (apiUrl && token) {
-      await logout(apiUrl, token).catch(() => undefined);
+      try {
+        await logout(apiUrl, token);
+      } catch (logoutError: unknown) {
+        setError(
+          logoutError instanceof Error
+            ? logoutError.message
+            : "Could not sign out. Try again.",
+        );
+        return;
+      }
     }
     setToken(null);
     setUser(null);
     setDashboard(null);
     setPassword("");
+    setMfaChallenge(null);
+    setMfaCode("");
+    setMfaRecoveryCodes([]);
+    setMfaAcknowledgementToken("");
+    setRecoveryCodesSaved(false);
     setScreen("dashboard");
-  }
-
-  async function saveSettings() {
-    setError("");
-    setNotice("");
-    try {
-      const savedUrl = await saveApiUrl(apiInput);
-      const apiChanged = savedUrl !== apiUrl;
-      if (apiChanged) {
-        if (apiUrl && token) {
-          await logout(apiUrl, token).catch(() => undefined);
-        }
-        setToken(null);
-        setUser(null);
-        setDashboard(null);
-        setResult(null);
-        setPassword("");
-        setScreen("dashboard");
-      }
-      setApiUrl(savedUrl);
-      setNotice(
-        apiChanged
-          ? "API address saved. Sign in again to continue."
-          : "API address saved.",
-      );
-    } catch (settingsError: unknown) {
-      setError(
-        settingsError instanceof Error
-          ? settingsError.message
-          : "Could not save settings.",
-      );
-    }
   }
 
   function onBarcodeScanned({ data }: { data: string }) {
     void handleQrScan(data);
+  }
+
+  if (configurationError) {
+    return (
+      <View style={styles.centered}>
+        <StatusBar style="dark" />
+        <Text style={styles.loginCardTitle}>Configuration required</Text>
+        <Text style={styles.bodyText}>{configurationError}</Text>
+      </View>
+    );
   }
 
   if (!ready) {
@@ -323,166 +517,276 @@ export default function App() {
         contentContainerStyle={styles.loginPage}
         keyboardShouldPersistTaps="handled"
       >
-        <StatusBar style="light" />
-        <View style={styles.brandMark}>
-          <Text style={styles.brandLetter}>U</Text>
+        <StatusBar style="dark" />
+        <View style={styles.loginHero}>
+          <View style={styles.loginBrandRow}>
+            <View style={styles.brandMark}>
+              <Text style={styles.brandLetter}>U</Text>
+            </View>
+            <Text style={styles.brandTitle}>UPI Shield</Text>
+          </View>
+          <Text style={styles.loginEyebrow}>A SAFER WAY TO CHECK WEBSITES</Text>
+          <Text style={styles.loginHeadline}>Check before you trust.</Text>
+          <Text style={styles.loginSubtitle}>
+            Check websites for warning signs, and review payment links and QR
+            codes before you continue.
+          </Text>
         </View>
-        <Text style={styles.brandTitle}>UPI Shield</Text>
-        <Text style={styles.loginSubtitle}>
-          Check payment links and QR codes before you continue.
-        </Text>
 
-        <Text style={styles.label}>Secure API address (HTTPS)</Text>
-        <TextInput
-          autoCapitalize="none"
-          autoCorrect={false}
-          keyboardType="url"
-          onChangeText={setApiInput}
-          placeholder="https://api.your-domain.com"
-          placeholderTextColor={colors.placeholder}
-          style={styles.input}
-          value={apiInput}
-        />
-        <Text style={styles.hint}>
-          Use the public HTTPS address of your deployed UPI Shield backend, not localhost.
-        </Text>
-
-        <Text style={styles.label}>Email</Text>
-        <TextInput
-          autoCapitalize="none"
-          autoComplete="email"
-          keyboardType="email-address"
-          onChangeText={setEmail}
-          placeholder="you@example.com"
-          placeholderTextColor={colors.placeholder}
-          style={styles.input}
-          value={email}
-        />
-        {isRequestingReset ? (
-          <>
-            <Text style={styles.bodyText}>
-              We’ll email a one-time link if this address has a verified
-              account. Open the link in your browser, or enter the reset code
-              from the email below to change your password in this app.
-            </Text>
-            {notice ? <Message tone="info" text={notice} /> : null}
-            {error ? <Message tone="error" text={error} /> : null}
-            {!resetRequestSent ? (
+        <View style={styles.loginFormCard}>
+          <Text style={styles.loginCardKicker}>
+            {mfaRecoveryCodes.length
+              ? "SAVE YOUR RECOVERY CODES"
+              : mfaChallenge
+                ? "MULTI-FACTOR SIGN-IN"
+                : "SECURE ACCOUNT"}
+          </Text>
+          <Text style={styles.loginCardTitle}>
+            {mfaRecoveryCodes.length
+              ? "Save your recovery codes"
+              : mfaChallenge
+                ? "Verify your sign-in"
+                : isRequestingReset
+                  ? "Reset your password"
+                  : "Sign in"}
+          </Text>
+          {mfaRecoveryCodes.length > 0 ? (
+            <View style={styles.mfaPanel}>
+              <Text style={styles.bodyText}>
+                These codes are shown once. Save them somewhere private before
+                continuing.
+              </Text>
+              <View style={styles.mfaCodes}>
+                {mfaRecoveryCodes.map((code) => (
+                  <Text key={code} selectable style={styles.mfaCode}>
+                    {code}
+                  </Text>
+                ))}
+              </View>
+              <Pressable
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: recoveryCodesSaved }}
+                onPress={() => setRecoveryCodesSaved((saved) => !saved)}
+                style={styles.mfaSavedConfirmation}
+              >
+                <View
+                  style={[
+                    styles.mfaCheckbox,
+                    recoveryCodesSaved && styles.mfaCheckboxChecked,
+                  ]}
+                >
+                  {recoveryCodesSaved ? (
+                    <Text style={styles.mfaCheckboxMark}>✓</Text>
+                  ) : null}
+                </View>
+                <Text style={styles.bodyText}>I saved these recovery codes</Text>
+              </Pressable>
+              {error ? <Message tone="error" text={error} /> : null}
               <PrimaryButton
-                disabled={busy}
-                label={busy ? "Sending…" : "Send reset link"}
-                onPress={() => void handlePasswordResetRequest()}
-              />
-            ) : !resetCompleted ? (
-              <>
-                <Text style={styles.label}>Reset code from your email</Text>
-                <TextInput
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  onChangeText={setResetToken}
-                  placeholder="Paste the one-time reset code"
-                  placeholderTextColor={colors.placeholder}
-                  style={styles.input}
-                  value={resetToken}
-                />
-                <Text style={styles.label}>New password</Text>
-                <TextInput
-                  autoCapitalize="none"
-                  autoComplete="new-password"
-                  onChangeText={setNewPassword}
-                  placeholder="At least 12 characters"
-                  placeholderTextColor={colors.placeholder}
-                  secureTextEntry
-                  style={styles.input}
-                  value={newPassword}
-                />
-                <Text style={styles.label}>Confirm new password</Text>
-                <TextInput
-                  autoCapitalize="none"
-                  autoComplete="new-password"
-                  onChangeText={setConfirmNewPassword}
-                  placeholder="Enter the new password again"
-                  placeholderTextColor={colors.placeholder}
-                  secureTextEntry
-                  style={styles.input}
-                  value={confirmNewPassword}
-                />
-                <PrimaryButton
-                  disabled={busy}
-                  label={busy ? "Updating…" : "Update password"}
-                  onPress={() => void handlePasswordReset()}
-                />
-              </>
-            ) : null}
-            <Pressable
-              onPress={() => {
-                setError("");
-                setNotice("");
-                setResetRequestSent(false);
-                setResetCompleted(false);
-                setResetToken("");
-                setNewPassword("");
-                setConfirmNewPassword("");
-                setIsRequestingReset(false);
-              }}
-            >
-              <Text style={styles.linkText}>Back to sign in</Text>
-            </Pressable>
-          </>
-        ) : (
-          <>
-            <Text style={styles.label}>Account type</Text>
-            <View style={styles.segmentRow}>
-              <Segment
-                active={accountType === "student"}
-                label="Student"
-                onPress={() => setAccountType("student")}
-              />
-              <Segment
-                active={accountType === "professional"}
-                label="Professional"
-                onPress={() => setAccountType("professional")}
+                disabled={busy || !recoveryCodesSaved}
+                label={busy ? "Finishing setup…" : "Continue"}
+                onPress={() => void handleMfaConfirm()}
               />
             </View>
-            <Text style={styles.label}>Password</Text>
-            <TextInput
-              autoCapitalize="none"
-              onChangeText={setPassword}
-              placeholder="Your password"
-              placeholderTextColor={colors.placeholder}
-              secureTextEntry
-              style={styles.input}
-              value={password}
-            />
-            {notice ? <Message tone="info" text={notice} /> : null}
-            {error ? <Message tone="error" text={error} /> : null}
-            <PrimaryButton
-              disabled={busy}
-              label={busy ? "Signing in…" : "Sign in"}
-              onPress={() => void handleLogin()}
-            />
-            <Pressable
-              onPress={() => {
-                setError("");
-                setNotice("");
-                setResetRequestSent(false);
-                setIsRequestingReset(true);
-              }}
-            >
-              <Text style={styles.linkText}>Forgot password?</Text>
-            </Pressable>
-            <Text style={styles.hint}>
-              Create and verify your account on the UPI Shield web dashboard first.
-            </Text>
-          </>
-        )}
+          ) : mfaChallenge ? (
+            <View style={styles.mfaPanel}>
+              {mfaChallenge.setupRequired ? (
+                <>
+                  <Text style={styles.bodyText}>
+                    Add this account to an authenticator app using the setup key
+                    or address below.
+                  </Text>
+                  <Text style={styles.label}>Setup key</Text>
+                  <Text selectable style={styles.mfaSecret}>
+                    {mfaChallenge.totpSecret}
+                  </Text>
+                  <Text style={styles.label}>Setup address</Text>
+                  <Text selectable style={styles.mfaSecret}>
+                    {mfaChallenge.otpAuthUri}
+                  </Text>
+                </>
+              ) : (
+                <Text style={styles.bodyText}>
+                  Enter a code from your authenticator app. You can use a
+                  recovery code if you cannot access your device.
+                </Text>
+              )}
+              <Text style={styles.label}>Authentication or recovery code</Text>
+              <TextInput
+                autoCapitalize="none"
+                autoComplete="one-time-code"
+                autoCorrect={false}
+                onChangeText={setMfaCode}
+                placeholder="Enter your code"
+                placeholderTextColor={colors.placeholder}
+                style={styles.input}
+                value={mfaCode}
+              />
+              {error ? <Message tone="error" text={error} /> : null}
+              <PrimaryButton
+                disabled={busy || !mfaCode.trim()}
+                label={busy ? "Verifying…" : "Verify and continue"}
+                onPress={() => void handleMfaVerify()}
+              />
+              <Pressable
+                disabled={busy}
+                onPress={() => {
+                  setMfaChallenge(null);
+                  setMfaCode("");
+                  setPassword("");
+                  setError("");
+                }}
+              >
+                <Text style={styles.linkText}>Back to sign in</Text>
+              </Pressable>
+            </View>
+          ) : (
+            <>
+              <Text style={styles.label}>Email address</Text>
+              <TextInput
+                autoCapitalize="none"
+                autoComplete="email"
+                keyboardType="email-address"
+                onChangeText={setEmail}
+                placeholder="you@organization.com"
+                placeholderTextColor={colors.placeholder}
+                style={styles.input}
+                value={email}
+              />
+              {isRequestingReset ? (
+                <>
+                  <Text style={styles.bodyText}>
+                    We’ll email a one-time link if this address has a verified
+                    account. Open the link in your browser, or enter the reset
+                    code from the email below to change your password in this
+                    app.
+                  </Text>
+                  {notice ? <Message tone="info" text={notice} /> : null}
+                  {error ? <Message tone="error" text={error} /> : null}
+                  {!resetRequestSent ? (
+                    <PrimaryButton
+                      disabled={busy}
+                      label={busy ? "Sending…" : "Send reset link"}
+                      onPress={() => void handlePasswordResetRequest()}
+                    />
+                  ) : !resetCompleted ? (
+                    <>
+                      <Text style={styles.label}>Reset code from your email</Text>
+                      <TextInput
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        onChangeText={setResetToken}
+                        placeholder="Paste the one-time reset code"
+                        placeholderTextColor={colors.placeholder}
+                        style={styles.input}
+                        value={resetToken}
+                      />
+                      <Text style={styles.label}>New password</Text>
+                      <TextInput
+                        autoCapitalize="none"
+                        autoComplete="new-password"
+                        onChangeText={setNewPassword}
+                        placeholder="At least 12 characters"
+                        placeholderTextColor={colors.placeholder}
+                        secureTextEntry
+                        style={styles.input}
+                        value={newPassword}
+                      />
+                      <Text style={styles.label}>Confirm new password</Text>
+                      <TextInput
+                        autoCapitalize="none"
+                        autoComplete="new-password"
+                        onChangeText={setConfirmNewPassword}
+                        placeholder="Enter the new password again"
+                        placeholderTextColor={colors.placeholder}
+                        secureTextEntry
+                        style={styles.input}
+                        value={confirmNewPassword}
+                      />
+                      <PrimaryButton
+                        disabled={busy}
+                        label={busy ? "Updating…" : "Update password"}
+                        onPress={() => void handlePasswordReset()}
+                      />
+                    </>
+                  ) : null}
+                  <Pressable
+                    onPress={() => {
+                      setError("");
+                      setNotice("");
+                      setResetRequestSent(false);
+                      setResetCompleted(false);
+                      setResetToken("");
+                      setNewPassword("");
+                      setConfirmNewPassword("");
+                      setIsRequestingReset(false);
+                    }}
+                  >
+                    <Text style={styles.linkText}>Back to sign in</Text>
+                  </Pressable>
+                </>
+              ) : (
+                <>
+                  <Text style={styles.label}>Account type</Text>
+                  <View style={styles.segmentRow}>
+                    <Segment
+                      active={accountType === "student"}
+                      label="Student"
+                      onPress={() => setAccountType("student")}
+                    />
+                    <Segment
+                      active={accountType === "professional"}
+                      label="Professional"
+                      onPress={() => setAccountType("professional")}
+                    />
+                  </View>
+                  <Text style={styles.label}>Password</Text>
+                  <TextInput
+                    autoCapitalize="none"
+                    onChangeText={setPassword}
+                    placeholder="Your password"
+                    placeholderTextColor={colors.placeholder}
+                    secureTextEntry
+                    style={styles.input}
+                    value={password}
+                  />
+                  {notice ? <Message tone="info" text={notice} /> : null}
+                  {error ? <Message tone="error" text={error} /> : null}
+                  <PrimaryButton
+                    disabled={busy}
+                    label={busy ? "Signing in…" : "Sign in"}
+                    onPress={() => void handleLogin()}
+                  />
+                  <PrimaryButton
+                    label="Create an account"
+                    onPress={() => void handleCreateAccount()}
+                    secondary
+                  />
+                  <Pressable
+                    onPress={() => {
+                      setError("");
+                      setNotice("");
+                      setResetRequestSent(false);
+                      setIsRequestingReset(true);
+                    }}
+                  >
+                    <Text style={styles.linkText}>Forgot password?</Text>
+                  </Pressable>
+                  <Text style={styles.hint}>
+                    Account setup opens in your web browser.
+                  </Text>
+                </>
+              )}
+            </>
+          )}
+        </View>
       </ScrollView>
     );
   }
 
   return (
     <View style={styles.app}>
-      <StatusBar style="light" />
+      <StatusBar style="dark" />
       <View style={styles.header}>
         <View>
           <Text style={styles.headerKicker}>UPI SHIELD</Text>
@@ -522,9 +826,9 @@ export default function App() {
 
         {screen === "check" ? (
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>Paste or share a link</Text>
+            <Text style={styles.cardTitle}>Check a website or payment link</Text>
             <Text style={styles.bodyText}>
-              Web links and UPI payment links can be checked. The link is sent to your configured API.
+              Analyze a website and save the result to your dashboard, or run a quick check on a shared web or UPI link.
             </Text>
             <TextInput
               autoCapitalize="none"
@@ -536,11 +840,29 @@ export default function App() {
               style={[styles.input, styles.multiline]}
               value={target}
             />
+            <Text style={styles.label}>Brand names to compare (optional)</Text>
+            <TextInput
+              autoCapitalize="none"
+              onChangeText={setBrandKeywords}
+              placeholder="Example: your bank, payment service"
+              placeholderTextColor={colors.placeholder}
+              style={styles.input}
+              value={brandKeywords}
+            />
+            <PrimaryButton
+              disabled={busy || !/^https?:\/\//i.test(target.trim())}
+              label={busy ? "Checking…" : "Analyze and save website"}
+              onPress={() => void handleWebsiteCapture()}
+            />
             <PrimaryButton
               disabled={busy || !target.trim()}
-              label={busy ? "Checking…" : "Check link"}
+              label={busy ? "Checking…" : "Quick link check"}
               onPress={() => void handleCheckLink()}
+              secondary
             />
+            {websiteDetection ? (
+              <SavedCheckCard detection={websiteDetection} />
+            ) : null}
             <RiskCard result={result} />
           </View>
         ) : null}
@@ -583,39 +905,55 @@ export default function App() {
           </View>
         ) : null}
 
+        {screen === "connections" ? (
+          screenLoading ? (
+            <LoadingCard label="Loading website connections…" />
+          ) : (
+            <ConnectionsView graph={graph} clusters={clusters} />
+          )
+        ) : null}
+
+        {screen === "profile" ? <ProfileView user={user} /> : null}
+
+        {screen === "admin" && user.is_admin ? (
+          screenLoading ? (
+            <LoadingCard label="Loading admin tools…" />
+          ) : (
+            <AdminView data={adminData} />
+          )
+        ) : null}
+
         {screen === "settings" ? (
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>Connection</Text>
+            <Text style={styles.cardTitle}>Account</Text>
             <Text style={styles.bodyText}>
-              Point the app to your trusted UPI Shield backend. HTTPS is required for public use.
+              Your UPI Shield connection is configured automatically.
             </Text>
-            <Text style={styles.label}>API base address</Text>
-            <TextInput
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardType="url"
-              onChangeText={setApiInput}
-              placeholder="https://api.your-domain.com"
-              placeholderTextColor={colors.placeholder}
-              style={styles.input}
-              value={apiInput}
-            />
-            <PrimaryButton label="Save API address" onPress={() => void saveSettings()} />
             <Text style={styles.profileEmail}>{user.email}</Text>
             <PrimaryButton label="Sign out" onPress={() => void handleLogout()} secondary />
             <Text style={styles.hint}>
-              QR payloads and links are sent to this server for checking. Only use an API you trust.
+              Your account is managed through the UPI Shield website.
             </Text>
           </View>
         ) : null}
       </ScrollView>
 
-      <View style={styles.tabBar}>
-        <Tab active={screen === "dashboard"} label="Home" onPress={() => setScreen("dashboard")} />
-        <Tab active={screen === "check"} label="Link" onPress={() => setScreen("check")} />
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.tabBar}
+        contentContainerStyle={styles.tabBarContent}
+      >
+        <Tab active={screen === "dashboard"} label="Checks" onPress={() => setScreen("dashboard")} />
+        <Tab active={screen === "connections"} label="Connections" onPress={() => setScreen("connections")} />
+        <Tab active={screen === "profile"} label="Profile" onPress={() => setScreen("profile")} />
+        <Tab active={screen === "check"} label="Analyze" onPress={() => setScreen("check")} />
         <Tab active={screen === "scan"} label="Scan QR" onPress={() => setScreen("scan")} />
+        {user.is_admin ? (
+          <Tab active={screen === "admin"} label="Admin" onPress={() => setScreen("admin")} />
+        ) : null}
         <Tab active={screen === "settings"} label="Settings" onPress={() => setScreen("settings")} />
-      </View>
+      </ScrollView>
     </View>
   );
 }
@@ -637,9 +975,9 @@ function DashboardView({
         <Text style={styles.bodyText}>{email}</Text>
       </View>
       <View style={styles.statsRow}>
-        <Stat label="Checks" value={dashboard?.totals.detections ?? "—"} />
-        <Stat label="Phishing" value={dashboard?.totals.phishing ?? "—"} danger />
-        <Stat label="Suspicious" value={dashboard?.totals.suspicious ?? "—"} warning />
+        <Stat label="Checks" value={dashboard?.totals.detections ?? "N/A"} />
+        <Stat label="Phishing" value={dashboard?.totals.phishing ?? "N/A"} danger />
+        <Stat label="Suspicious" value={dashboard?.totals.suspicious ?? "N/A"} warning />
       </View>
       <View style={styles.card}>
         <View style={styles.rowBetween}>
@@ -676,6 +1014,240 @@ function DashboardView({
   );
 }
 
+function LoadingCard({ label }: { label: string }) {
+  return (
+    <View style={[styles.card, styles.loadingCard]}>
+      <ActivityIndicator color={colors.mint} size="small" />
+      <Text style={styles.bodyText}>{label}</Text>
+    </View>
+  );
+}
+
+function SavedCheckCard({ detection }: { detection: WebsiteDetection }) {
+  return (
+    <View style={styles.reportCard}>
+      <Text style={styles.reportEyebrow}>SAVED WEBSITE CHECK · #{detection.id}</Text>
+      <Text style={styles.reportTitle}>{detection.verdict}</Text>
+      <Text style={styles.score}>
+        {Math.round(Math.max(0, Math.min(1, detection.score)) * 100)} / 100
+      </Text>
+      <Text style={styles.scoreLabel}>Risk score · not a probability</Text>
+      <Text style={styles.detectionUrl}>{detection.url}</Text>
+    </View>
+  );
+}
+
+function ConnectionsView({
+  graph,
+  clusters,
+}: {
+  graph: GraphSnapshot | null;
+  clusters: GraphCluster[];
+}) {
+  if (!graph) {
+    return (
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>Website connections</Text>
+        <Text style={styles.bodyText}>Connection data is not available yet.</Text>
+      </View>
+    );
+  }
+  return (
+    <>
+      <View style={styles.welcomeCard}>
+        <Text style={styles.welcomeKicker}>INFRASTRUCTURE OVERVIEW</Text>
+        <Text style={styles.welcomeTitle}>Connected websites</Text>
+        <Text style={styles.bodyText}>
+          Related infrastructure is shown as an investigation lead, not proof
+          that websites share an owner.
+        </Text>
+      </View>
+      <View style={styles.statsRow}>
+        <Stat label="Websites & signals" value={graph.nodes.length} />
+        <Stat label="Connections" value={graph.links.length} />
+        <Stat label="Groups" value={clusters.length} warning />
+      </View>
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>Possible related groups</Text>
+        {clusters.length === 0 ? (
+          <Text style={styles.bodyText}>No groups are available yet.</Text>
+        ) : (
+          clusters.map((cluster) => (
+            <View key={cluster.cluster_id} style={styles.detectionRow}>
+              <View style={styles.flex}>
+                <Text style={styles.detectionUrl}>
+                  Group {cluster.cluster_id} · {cluster.size} signals
+                </Text>
+                <Text style={styles.detectionMeta}>
+                  {cluster.confidence_level} match · {cluster.confidence_percent}% confidence
+                </Text>
+                {cluster.evidence.slice(0, 2).map((item) => (
+                  <Text key={item} style={styles.detectionMeta}>{item}</Text>
+                ))}
+              </View>
+            </View>
+          ))
+        )}
+      </View>
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>Known website signals</Text>
+        {graph.nodes.length === 0 ? (
+          <Text style={styles.bodyText}>No website connections have been recorded.</Text>
+        ) : (
+          graph.nodes.slice(0, 60).map((node) => (
+            <View key={node.id} style={styles.detectionRow}>
+              <View style={styles.flex}>
+                <Text numberOfLines={1} style={styles.detectionUrl}>{node.label || node.id}</Text>
+                <Text style={styles.detectionMeta}>{node.type}</Text>
+              </View>
+            </View>
+          ))
+        )}
+        {graph.nodes.length > 60 ? (
+          <Text style={styles.hint}>Showing the first 60 of {graph.nodes.length} signals.</Text>
+        ) : null}
+      </View>
+    </>
+  );
+}
+
+function ProfileView({ user }: { user: Analyst }) {
+  const accountType =
+    user.account_type === "student" ? "Student" : "Working professional";
+  const details =
+    user.account_type === "student"
+      ? [
+          ["School, college, or university", user.institution],
+          ["School year or session", user.academic_session],
+          ["Department or field of study", user.department],
+          ["Course or program", user.course],
+          ["Current year of study", user.study_year],
+        ]
+      : [
+          ["Company or employer", user.employer],
+          ["Department or team", user.department],
+          ["Job title", user.job_title],
+          ["Work arrangement", user.employment_type],
+          ["Employee or staff ID", user.employee_id],
+        ];
+  return (
+    <>
+      <View style={styles.welcomeCard}>
+        <Text style={styles.welcomeKicker}>YOUR DETAILS</Text>
+        <Text style={styles.welcomeTitle}>My profile</Text>
+        <Text style={styles.bodyText}>
+          {accountType} · {user.email}
+        </Text>
+      </View>
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>About you</Text>
+        <InfoRow label="Full name" value={user.full_name} />
+        <InfoRow label="Email address" value={user.email} />
+        <InfoRow label="Mobile number" value={user.mobile_number} />
+        <InfoRow label="Email status" value={user.is_verified ? "Confirmed" : "Not confirmed"} />
+        <InfoRow
+          label="Account created"
+          value={user.created_at ? new Date(user.created_at).toLocaleDateString() : ""}
+        />
+      </View>
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>{accountType} details</Text>
+        {details.map(([label, value]) => (
+          <InfoRow key={label} label={label} value={value} />
+        ))}
+        {user.account_type === "student" ? (
+          <Text style={styles.hint}>
+            {user.has_student_id_document
+              ? "A student ID card is saved to your account. View it from the website dashboard."
+              : "No student ID card has been added."}
+          </Text>
+        ) : null}
+      </View>
+    </>
+  );
+}
+
+function InfoRow({ label, value }: { label: string; value: string | null | undefined }) {
+  return (
+    <View style={styles.infoRow}>
+      <Text style={styles.infoLabel}>{label}</Text>
+      <Text style={styles.infoValue}>{value || "Not provided"}</Text>
+    </View>
+  );
+}
+
+function AdminView({
+  data,
+}: {
+  data: {
+    overview: AdminOverview;
+    users: AdminUser[];
+    events: AdminEvent[];
+  } | null;
+}) {
+  if (!data) {
+    return (
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>Admin tools</Text>
+        <Text style={styles.bodyText}>Admin information is not available.</Text>
+      </View>
+    );
+  }
+  const { overview, users, events } = data;
+  return (
+    <>
+      <View style={styles.welcomeCard}>
+        <Text style={styles.welcomeKicker}>ADMIN AREA</Text>
+        <Text style={styles.welcomeTitle}>Admin tools</Text>
+        <Text style={styles.bodyText}>
+          Account totals, sign-ins, website checks, and recent activity.
+        </Text>
+      </View>
+      <View style={styles.statsRow}>
+        <Stat label="Accounts" value={overview.accounts.total} />
+        <Stat label="Page views" value={overview.visits.page_views_in_retention_window} />
+        <Stat label="Sign-ins" value={overview.logins_in_retention_window} />
+      </View>
+      <View style={styles.statsRow}>
+        <Stat label="Checks stored" value={overview.detections_stored} />
+        <Stat label="Email confirmed" value={overview.accounts.verified} />
+        <Stat label="Pending" value={overview.accounts.pending_email_confirmation} warning />
+      </View>
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>Accounts</Text>
+        {users.map((item) => (
+          <View key={item.id} style={styles.detectionRow}>
+            <View style={styles.flex}>
+              <Text numberOfLines={1} style={styles.detectionUrl}>{item.full_name || item.email}</Text>
+              <Text style={styles.detectionMeta}>
+                {item.email} · {item.email_verified ? "Confirmed" : "Pending"} · {item.login_count} sign-ins
+              </Text>
+            </View>
+          </View>
+        ))}
+      </View>
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>Recent activity</Text>
+        {events.length === 0 ? (
+          <Text style={styles.bodyText}>No recent activity recorded.</Text>
+        ) : (
+          events.slice(0, 20).map((event) => (
+            <View key={event.id} style={styles.detectionRow}>
+              <View style={styles.flex}>
+                <Text style={styles.detectionUrl}>{event.event_type.replaceAll("_", " ")}</Text>
+                <Text style={styles.detectionMeta}>
+                  {event.user_name || event.user_email || "System"}
+                  {event.created_at ? ` · ${new Date(event.created_at).toLocaleString()}` : ""}
+                </Text>
+              </View>
+            </View>
+          ))
+        )}
+      </View>
+    </>
+  );
+}
+
 function RiskCard({ result }: { result: RiskResult | null }) {
   if (!result) return null;
   const score =
@@ -691,6 +1263,10 @@ function RiskCard({ result }: { result: RiskResult | null }) {
         ? "No known threat match"
         : "Check unavailable";
   const signals = result.report?.signals ?? [];
+  const providerMatches = [
+    ...(result.report?.provider_reference?.matches ?? []),
+    ...(result.report?.provider_references ?? []),
+  ];
 
   return (
     <View style={[styles.reportCard, result.status === "blocked" && styles.reportDanger]}>
@@ -714,6 +1290,23 @@ function RiskCard({ result }: { result: RiskResult | null }) {
               Amount: {result.report.amount} {result.report.currency || ""}
             </Text>
           ) : null}
+        </View>
+      ) : null}
+      {providerMatches.length ? (
+        <View style={styles.payeeBox}>
+          <Text style={styles.payeeText}>Provider reference, not a safety verdict</Text>
+          {providerMatches.map((provider) => (
+            <Text key={provider.id} style={styles.payeeText}>
+              {provider.name} matches {provider.matched_by === "upi_handle_suffix"
+                ? `@${provider.matched_value}`
+                : provider.matched_value}. Reference reviewed{" "}
+              {provider.reviewed_on}.
+            </Text>
+          ))}
+          <Text style={styles.reportScope}>
+            {result.report?.provider_reference?.caveat ||
+              "Provider attribution does not establish regulatory approval or verify the page, recipient, or payment request."}
+          </Text>
         </View>
       ) : null}
       {signals.map((signal, index) => (
@@ -831,16 +1424,23 @@ function Tab({
 }
 
 const colors = {
-  background: "#0d1523",
-  panel: "#172438",
-  panelAlt: "#1d2b40",
-  border: "#2b3b52",
-  mint: "#8fe0bc",
-  text: "#eef3fa",
-  muted: "#a8b7cc",
-  placeholder: "#72839b",
-  gold: "#ffcf70",
-  red: "#ff9393",
+  background: "#f0f1eb",
+  panel: "#f8f8f4",
+  panelAlt: "#e6e9e0",
+  border: "#d2d7cd",
+  mint: "#315a40",
+  text: "#222b23",
+  muted: "#626d63",
+  placeholder: "#626d63",
+  gold: "#91621f",
+  red: "#a9443d",
+  hero: "#263d2e",
+  heroText: "#f4f4ed",
+  heroMuted: "#c1ceb9",
+  heroAccent: "#d3ddc8",
+  dangerSurface: "#f4e8e6",
+  dangerBorder: "#d9b5b2",
+  infoSurface: "#edf0e9",
 };
 
 const styles = StyleSheet.create({
@@ -854,24 +1454,130 @@ const styles = StyleSheet.create({
   },
   loginPage: {
     flexGrow: 1,
-    justifyContent: "center",
-    padding: 24,
-    paddingTop: 54,
-    paddingBottom: 48,
+    gap: 14,
+    padding: 20,
+    paddingTop: 30,
+    paddingBottom: 40,
     backgroundColor: colors.background,
+  },
+  loginHero: {
+    padding: 22,
+    borderRadius: 8,
+    backgroundColor: colors.hero,
+  },
+  loginBrandRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+  loginEyebrow: {
+    color: colors.heroAccent,
+    fontSize: 10,
+    fontWeight: "700",
+    letterSpacing: 1.2,
+    marginTop: 26,
+  },
+  loginHeadline: {
+    color: colors.heroText,
+    fontSize: 25,
+    fontWeight: "800",
+    letterSpacing: -0.5,
+    marginTop: 8,
   },
   brandMark: {
     width: 52,
     height: 52,
-    borderRadius: 16,
+    borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: colors.mint,
-    marginBottom: 14,
+    backgroundColor: colors.panelAlt,
+    marginBottom: 0,
   },
-  brandLetter: { color: "#10231b", fontSize: 28, fontWeight: "900" },
-  brandTitle: { color: colors.text, fontSize: 32, fontWeight: "800" },
-  loginSubtitle: { color: colors.muted, fontSize: 15, lineHeight: 23, marginTop: 8, marginBottom: 28 },
+  brandLetter: { color: colors.hero, fontSize: 28, fontWeight: "900" },
+  brandTitle: { color: colors.heroText, fontSize: 21, fontWeight: "800" },
+  loginSubtitle: { color: colors.heroMuted, fontSize: 14, lineHeight: 22, marginTop: 8 },
+  loginFormCard: {
+    padding: 20,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 8,
+    backgroundColor: colors.panel,
+  },
+  loginCardKicker: {
+    color: colors.mint,
+    fontSize: 10,
+    fontWeight: "700",
+    letterSpacing: 1.2,
+  },
+  loginCardTitle: {
+    color: colors.text,
+    fontSize: 26,
+    fontWeight: "800",
+    marginTop: 7,
+    marginBottom: 8,
+  },
+  mfaPanel: {
+    gap: 8,
+    marginTop: 4,
+    padding: 13,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 8,
+    backgroundColor: colors.panelAlt,
+  },
+  mfaSecret: {
+    overflow: "hidden",
+    padding: 9,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 6,
+    color: colors.text,
+    backgroundColor: colors.panel,
+    fontFamily: "monospace",
+    fontSize: 11,
+    lineHeight: 17,
+  },
+  mfaCodes: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    gap: 7,
+  },
+  mfaCode: {
+    width: "48%",
+    paddingVertical: 9,
+    paddingHorizontal: 5,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 6,
+    color: colors.text,
+    backgroundColor: colors.panel,
+    fontFamily: "monospace",
+    fontSize: 11,
+    textAlign: "center",
+  },
+  mfaSavedConfirmation: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingVertical: 5,
+  },
+  mfaCheckbox: {
+    width: 19,
+    height: 19,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 4,
+    backgroundColor: colors.panel,
+  },
+  mfaCheckboxChecked: {
+    borderColor: colors.mint,
+    backgroundColor: colors.mint,
+  },
+  mfaCheckboxMark: {
+    color: colors.panel,
+    fontSize: 13,
+    lineHeight: 16,
+    fontWeight: "800",
+  },
   header: {
     minHeight: 94,
     paddingHorizontal: 20,
@@ -882,6 +1588,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
+    backgroundColor: colors.panel,
   },
   headerKicker: { color: colors.mint, fontSize: 10, fontWeight: "800", letterSpacing: 1.5 },
   headerTitle: { color: colors.text, fontSize: 23, fontWeight: "800", marginTop: 4 },
@@ -892,7 +1599,7 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     textAlign: "center",
     textAlignVertical: "center",
-    color: colors.text,
+    color: colors.mint,
     backgroundColor: colors.panelAlt,
     fontSize: 18,
     fontWeight: "800",
@@ -905,7 +1612,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 12,
+    borderRadius: 6,
     backgroundColor: colors.panel,
     color: colors.text,
     fontSize: 15,
@@ -918,7 +1625,7 @@ const styles = StyleSheet.create({
     padding: 17,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 17,
+    borderRadius: 8,
     backgroundColor: colors.panel,
     marginBottom: 2,
   },
@@ -926,9 +1633,9 @@ const styles = StyleSheet.create({
   welcomeCard: {
     padding: 20,
     borderWidth: 1,
-    borderColor: "#315548",
-    borderRadius: 17,
-    backgroundColor: "#162d2b",
+    borderColor: colors.border,
+    borderRadius: 8,
+    backgroundColor: colors.panelAlt,
   },
   welcomeKicker: { color: colors.mint, fontWeight: "800", letterSpacing: 1.3, fontSize: 10 },
   welcomeTitle: { color: colors.text, fontWeight: "800", fontSize: 23, marginTop: 8 },
@@ -939,7 +1646,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
     padding: 9,
-    borderRadius: 14,
+    borderRadius: 6,
     backgroundColor: colors.panel,
     borderWidth: 1,
     borderColor: colors.border,
@@ -973,10 +1680,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 11,
+    borderRadius: 6,
     backgroundColor: colors.panel,
   },
-  segmentActive: { borderColor: colors.mint, backgroundColor: "#1c3937" },
+  segmentActive: { borderColor: colors.mint, backgroundColor: colors.panelAlt },
   segmentText: { color: colors.muted, fontSize: 13, fontWeight: "700" },
   segmentTextActive: { color: colors.mint },
   button: {
@@ -984,54 +1691,64 @@ const styles = StyleSheet.create({
     marginTop: 14,
     justifyContent: "center",
     alignItems: "center",
-    borderRadius: 12,
+    borderRadius: 6,
     backgroundColor: colors.mint,
   },
   buttonSecondary: { backgroundColor: colors.panelAlt, borderWidth: 1, borderColor: colors.border },
   buttonDisabled: { opacity: 0.55 },
-  buttonText: { color: "#11251c", fontSize: 15, fontWeight: "800" },
+  buttonText: { color: "#ffffff", fontSize: 15, fontWeight: "800" },
   buttonSecondaryText: { color: colors.text },
   reportCard: {
     padding: 16,
     marginTop: 18,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 14,
-    backgroundColor: "#111c2c",
+    borderRadius: 8,
+    backgroundColor: colors.panel,
   },
-  reportDanger: { borderColor: "#8f5258", backgroundColor: "#2d202b" },
+  reportDanger: { borderColor: colors.dangerBorder, backgroundColor: colors.dangerSurface },
   reportEyebrow: { color: colors.mint, fontSize: 10, fontWeight: "800", letterSpacing: 1.2 },
   reportTitle: { color: colors.text, fontSize: 19, fontWeight: "800", marginTop: 7 },
   score: { color: colors.gold, fontSize: 27, fontWeight: "900", marginTop: 10 },
   scoreLabel: { color: colors.muted, fontSize: 11, marginTop: 1, marginBottom: 8 },
   signal: { color: colors.text, fontSize: 13, lineHeight: 20, marginTop: 6 },
   reportScope: { color: colors.muted, fontSize: 11, lineHeight: 17, marginTop: 13 },
-  payeeBox: { padding: 11, marginTop: 10, borderRadius: 10, backgroundColor: colors.panelAlt },
+  payeeBox: { padding: 11, marginTop: 10, borderRadius: 6, backgroundColor: colors.panelAlt },
   payeeText: { color: colors.text, fontSize: 12, lineHeight: 19 },
   cameraFrame: {
     height: 310,
     marginTop: 16,
     overflow: "hidden",
-    borderRadius: 15,
-    backgroundColor: "#03070d",
+    borderRadius: 8,
+    backgroundColor: colors.panelAlt,
   },
   tabBar: {
-    minHeight: 66,
-    flexDirection: "row",
-    alignItems: "stretch",
-    justifyContent: "space-around",
-    paddingBottom: 6,
+    maxHeight: 66,
     borderTopWidth: 1,
     borderTopColor: colors.border,
-    backgroundColor: "#101a29",
+    backgroundColor: colors.panel,
   },
-  tab: { flex: 1, alignItems: "center", justifyContent: "center", gap: 5 },
+  tabBarContent: {
+    minHeight: 66,
+    alignItems: "stretch",
+    paddingHorizontal: 4,
+    paddingBottom: 6,
+  },
+  tab: { minWidth: 76, alignItems: "center", justifyContent: "center", gap: 5 },
   tabLabel: { color: colors.muted, fontSize: 11, fontWeight: "700" },
   tabLabelActive: { color: colors.mint },
   tabIndicator: { width: 19, height: 3, borderRadius: 2, backgroundColor: colors.mint },
-  message: { padding: 12, borderRadius: 10, marginBottom: 8 },
-  errorMessage: { backgroundColor: "#3d242b", borderWidth: 1, borderColor: "#79454d" },
-  infoMessage: { backgroundColor: "#203342", borderWidth: 1, borderColor: "#3a5c70" },
+  message: { padding: 12, borderRadius: 6, marginBottom: 8 },
+  errorMessage: { backgroundColor: colors.dangerSurface, borderWidth: 1, borderColor: colors.dangerBorder },
+  infoMessage: { backgroundColor: colors.infoSurface, borderWidth: 1, borderColor: colors.border },
   messageText: { color: colors.text, fontSize: 13, lineHeight: 19 },
   profileEmail: { color: colors.text, marginTop: 20, fontWeight: "700" },
+  loadingCard: { alignItems: "center", gap: 8 },
+  infoRow: {
+    paddingVertical: 11,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  infoLabel: { color: colors.muted, fontSize: 12, fontWeight: "700" },
+  infoValue: { color: colors.text, fontSize: 14, marginTop: 4 },
 });

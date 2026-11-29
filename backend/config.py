@@ -6,11 +6,12 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    database_url: str = "postgresql+asyncpg://upi_shield:change-me@localhost:5432/upi_shield"
+    database_url: str = Field(default="", repr=False)
     neo4j_uri: str = "bolt://localhost:7687"
     neo4j_user: str = "neo4j"
-    neo4j_password: str = "change-me"
-    redis_url: str = "redis://localhost:6379/0"
+    neo4j_password: str = Field(default="", repr=False)
+    redis_url: str = Field(default="", repr=False)
+    mfa_encryption_key: str = Field(default="", repr=False)
     smtp_host: str = "localhost"
     smtp_port: int = 1025
     smtp_username: str = ""
@@ -30,13 +31,15 @@ class Settings(BaseSettings):
     crawl_allowlist: str = "127.0.0.1,localhost"
     phishing_threshold: float = 0.6
     suspicious_threshold: float = 0.35
-    max_upload_mb: int = 8
+    max_upload_mb: int = Field(default=8, gt=0, le=128)
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     @field_validator("database_url", mode="before")
     @classmethod
     def use_asyncpg_driver(cls, value: str) -> str:
+        if not value:
+            return value
         for prefix in ("postgres://", "postgresql://"):
             if value.startswith(prefix):
                 return f"postgresql+asyncpg://{value[len(prefix):]}"

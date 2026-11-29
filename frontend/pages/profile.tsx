@@ -1,29 +1,7 @@
 import Head from "next/head";
-import { useAuth } from "./_app";
-
-const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
-
-function ProfileSection({
-  title,
-  details,
-}: {
-  title: string;
-  details: { label: string; value: string }[];
-}) {
-  return (
-    <section className="panel profile-section">
-      <h2>{title}</h2>
-      <dl className="profile-details">
-        {details.map((detail) => (
-          <div className="profile-detail" key={detail.label}>
-            <dt>{detail.label}</dt>
-            <dd>{detail.value || "Not provided"}</dd>
-          </div>
-        ))}
-      </dl>
-    </section>
-  );
-}
+import { useAuth } from "../lib/auth-context";
+import { apiUrl } from "../lib/api/client";
+import { ProfileSection } from "../components/ProfileSection";
 
 export default function Profile() {
   const { user } = useAuth();
@@ -91,7 +69,7 @@ export default function Profile() {
             {user.has_student_id_document ? (
               <a
                 className="button primary"
-                href={`${API}/auth/profile/student-id-card`}
+                href={apiUrl("/auth/profile/student-id-card")}
               >
                 View or download ID card
               </a>

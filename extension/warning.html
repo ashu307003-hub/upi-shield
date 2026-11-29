@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UPI Shield warning</title>
+    <link rel="stylesheet" href="warning.css" />
+  </head>
+  <body>
+    <main class="warning-card">
+      <div class="eyebrow">UPI SHIELD LINK PROTECTION</div>
+      <h1 id="heading">Checking result</h1>
+      <p class="summary" id="summary"></p>
+      <p class="reason" id="reason"></p>
+      <div class="risk-report" id="risk-report" hidden>
+        <div class="risk-heading">
+          <span>URL risk score</span>
+          <strong id="risk-value"></strong>
+        </div>
+        <div
+          class="risk-meter"
+          id="risk-meter"
+          role="progressbar"
+          aria-label="Preliminary URL risk score"
+          aria-valuemin="0"
+          aria-valuemax="100"
+        >
+          <span id="risk-fill"></span>
+        </div>
+        <p class="risk-caption">Heuristic score, not a probability that fraud will occur.</p>
+        <ul class="signals" id="signals"></ul>
+      </div>
+      <div class="target-label">Requested destination</div>
+      <code class="target" id="target"></code>
+      <div class="actions">
+        <button class="safe" id="back" type="button">Go back to safety</button>
+        <button class="continue" id="continue" type="button">Continue to link</button>
+      </div>
+      <p class="disclaimer">
+        No known threat match does not mean a link is safe. This click-time check
+        does not inspect the page, payment request, QR code, or recipient.
+      </p>
+    </main>
+    <script src="warning.js"></script>
+  </body>
+</html>

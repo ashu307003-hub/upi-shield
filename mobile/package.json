@@ -15,16 +15,25 @@
   },
   "devDependencies": {
     "@types/react": "~19.3.0",
+    "eslint": "^9.0.0",
+    "eslint-config-expo": "~58.0.4",
     "typescript": "~6.0.3"
   },
   "scripts": {
     "start": "expo start",
+    "test": "node --test tests/logout.test.cjs tests/config.test.cjs",
     "android": "expo run:android",
     "prebuild:android": "expo prebuild --platform android",
     "build:android:debug": "expo prebuild --platform android && cd android && gradlew.bat assembleDebug -PreactNativeArchitectures=armeabi-v7a,arm64-v8a",
     "build:android:release": "expo prebuild --platform android && cd android && gradlew.bat assembleRelease -PreactNativeArchitectures=armeabi-v7a,arm64-v8a",
     "ios": "expo run:ios",
-    "web": "expo start --web"
+    "web": "expo start --web",
+    "lint": "expo lint"
+  },
+  "overrides": {
+    "@expo/fingerprint": {
+      "minimatch": "^11.0.1"
+    }
   },
   "private": true
 }

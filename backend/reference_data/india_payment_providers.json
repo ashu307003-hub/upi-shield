@@ -1,0 +1,693 @@
+{
+  "schema_version": 1,
+  "updated_on": "2026-11-29",
+  "coverage": "India-first curated snapshot: seven source-backed consumer UPI app brands, two source-backed bank apps, two payment-app brands, 21 unverified user-submitted app-to-UPI candidates, and six payment-gateway brands. PhonePe is represented in both app and gateway categories. This is not an exhaustive registry.",
+  "caveat": "Verified status means a brand-owned source supports the specific listed provider or product association; it does not establish NPCI/RBI approval, ongoing regulatory authorization, authenticity of an installed app, or payment safety. Only verified official domains are matched. User-submitted app-to-UPI associations and UPI suffixes without direct official evidence remain unverified and are not used in matching. Missing entries do not mean a provider is illegitimate.",
+  "providers": [
+    {
+      "id": "phonepe",
+      "name": "PhonePe",
+      "category": "third_party_upi_app",
+      "status": "verified",
+      "reviewed_on": "2026-11-29",
+      "official_domains": [
+        {
+          "domain": "phonepe.com",
+          "status": "verified",
+          "source_ids": ["phonepe-official-site"]
+        }
+      ],
+      "upi_handles": [
+        {"suffix": "ybl", "status": "unverified"},
+        {"suffix": "ibl", "status": "unverified"},
+        {"suffix": "axl", "status": "unverified"}
+      ],
+      "sources": [
+        {
+          "id": "phonepe-official-site",
+          "name": "PhonePe official website",
+          "url": "https://www.phonepe.com/",
+          "checked_on": "2026-11-29"
+        }
+      ]
+    },
+    {
+      "id": "google-pay",
+      "name": "Google Pay",
+      "category": "third_party_upi_app",
+      "status": "verified",
+      "reviewed_on": "2026-11-29",
+      "official_domains": [
+        {
+          "domain": "pay.google.com",
+          "status": "verified",
+          "source_ids": ["google-pay-india"]
+        }
+      ],
+      "upi_handles": [
+        {"suffix": "okhdfcbank", "status": "unverified"},
+        {"suffix": "okaxis", "status": "unverified"},
+        {"suffix": "oksbi", "status": "unverified"},
+        {"suffix": "okicici", "status": "unverified"}
+      ],
+      "sources": [
+        {
+          "id": "google-pay-india",
+          "name": "Google Pay India",
+          "url": "https://pay.google.com/intl/en_in/about/",
+          "checked_on": "2026-11-29"
+        }
+      ]
+    },
+    {
+      "id": "paytm",
+      "name": "Paytm",
+      "category": "third_party_upi_app",
+      "status": "verified",
+      "reviewed_on": "2026-11-29",
+      "official_domains": [
+        {
+          "domain": "paytm.com",
+          "status": "verified",
+          "source_ids": ["paytm-official-site"]
+        }
+      ],
+      "upi_handles": [
+        {"suffix": "ptaxis", "status": "unverified"},
+        {"suffix": "ptyes", "status": "unverified"},
+        {"suffix": "ptsbi", "status": "unverified"},
+        {"suffix": "pthdfc", "status": "unverified"}
+      ],
+      "sources": [
+        {
+          "id": "paytm-official-site",
+          "name": "Paytm official website",
+          "url": "https://paytm.com/",
+          "checked_on": "2026-11-29"
+        }
+      ]
+    },
+    {
+      "id": "bhim",
+      "name": "BHIM",
+      "category": "third_party_upi_app",
+      "status": "verified",
+      "reviewed_on": "2026-11-29",
+      "official_domains": [
+        {
+          "domain": "bhimupi.org.in",
+          "status": "verified",
+          "source_ids": ["bhim-official-site"]
+        }
+      ],
+      "upi_handles": [
+        {"suffix": "upi", "status": "unverified"}
+      ],
+      "sources": [
+        {
+          "id": "bhim-official-site",
+          "name": "BHIM official website",
+          "url": "https://www.bhimupi.org.in/",
+          "checked_on": "2026-11-29"
+        }
+      ]
+    },
+    {
+      "id": "amazon-pay",
+      "name": "Amazon Pay",
+      "category": "third_party_upi_app",
+      "status": "unverified",
+      "reviewed_on": "2026-11-29",
+      "official_domains": [],
+      "upi_handles": [
+        {"suffix": "apl", "status": "unverified"},
+        {"suffix": "yapl", "status": "unverified"},
+        {"suffix": "rapl", "status": "unverified"}
+      ],
+      "sources": []
+    },
+    {
+      "id": "cred",
+      "name": "CRED",
+      "category": "third_party_upi_app",
+      "status": "unverified",
+      "reviewed_on": "2026-11-29",
+      "official_domains": [],
+      "upi_handles": [
+        {"suffix": "axisb", "status": "unverified"},
+        {"suffix": "yescred", "status": "unverified"},
+        {"suffix": "yescurie", "status": "unverified"}
+      ],
+      "sources": []
+    },
+    {
+      "id": "navi",
+      "name": "Navi",
+      "category": "third_party_upi_app",
+      "status": "verified",
+      "reviewed_on": "2026-11-29",
+      "official_domains": [
+        {
+          "domain": "navi.com",
+          "status": "verified",
+          "source_ids": ["navi-upi-official"]
+        }
+      ],
+      "upi_handles": [
+        {"suffix": "naviaxis", "status": "unverified"}
+      ],
+      "sources": [
+        {
+          "id": "navi-upi-official",
+          "name": "Navi UPI official website",
+          "url": "https://navi.com/",
+          "checked_on": "2026-11-29"
+        }
+      ]
+    },
+    {
+      "id": "super-money",
+      "name": "super.money",
+      "category": "third_party_upi_app",
+      "status": "verified",
+      "reviewed_on": "2026-11-29",
+      "official_domains": [
+        {
+          "domain": "super.money",
+          "status": "verified",
+          "source_ids": ["super-money-upi-official"]
+        }
+      ],
+      "upi_handles": [
+        {"suffix": "superyes", "status": "unverified"}
+      ],
+      "sources": [
+        {
+          "id": "super-money-upi-official",
+          "name": "super.money UPI official website",
+          "url": "https://super.money/",
+          "checked_on": "2026-11-29"
+        }
+      ]
+    },
+    {
+      "id": "tata-neu",
+      "name": "Tata Neu",
+      "category": "third_party_upi_app",
+      "status": "unverified",
+      "reviewed_on": "2026-11-29",
+      "official_domains": [],
+      "upi_handles": [
+        {"suffix": "tapicici", "status": "unverified"}
+      ],
+      "sources": []
+    },
+    {
+      "id": "mobikwik",
+      "name": "MobiKwik",
+      "category": "third_party_upi_app",
+      "status": "unverified",
+      "reviewed_on": "2026-11-29",
+      "official_domains": [],
+      "upi_handles": [
+        {"suffix": "ikwik", "status": "unverified"}
+      ],
+      "sources": []
+    },
+    {
+      "id": "freecharge",
+      "name": "Freecharge",
+      "category": "third_party_upi_app",
+      "status": "unverified",
+      "reviewed_on": "2026-11-29",
+      "official_domains": [],
+      "upi_handles": [
+        {"suffix": "freecharge", "status": "unverified"}
+      ],
+      "sources": []
+    },
+    {
+      "id": "whatsapp-pay",
+      "name": "WhatsApp Pay",
+      "category": "third_party_upi_app",
+      "status": "unverified",
+      "reviewed_on": "2026-11-29",
+      "official_domains": [],
+      "upi_handles": [
+        {"suffix": "waicici", "status": "unverified"}
+      ],
+      "sources": []
+    },
+    {
+      "id": "indmoney",
+      "name": "INDmoney",
+      "category": "third_party_upi_app",
+      "status": "unverified",
+      "reviewed_on": "2026-11-29",
+      "official_domains": [],
+      "upi_handles": [
+        {"suffix": "inhdfc", "status": "unverified"}
+      ],
+      "sources": []
+    },
+    {
+      "id": "groww",
+      "name": "Groww",
+      "category": "third_party_upi_app",
+      "status": "unverified",
+      "reviewed_on": "2026-11-29",
+      "official_domains": [],
+      "upi_handles": [
+        {"suffix": "yesg", "status": "unverified"}
+      ],
+      "sources": []
+    },
+    {
+      "id": "bajaj-finserv",
+      "name": "Bajaj Finserv",
+      "category": "third_party_upi_app",
+      "status": "unverified",
+      "reviewed_on": "2026-11-29",
+      "official_domains": [],
+      "upi_handles": [
+        {"suffix": "abfspay", "status": "unverified"}
+      ],
+      "sources": []
+    },
+    {
+      "id": "slice",
+      "name": "slice",
+      "category": "payment_app",
+      "status": "verified",
+      "reviewed_on": "2026-11-29",
+      "official_domains": [
+        {
+          "domain": "slice.bank.in",
+          "status": "verified",
+          "source_ids": ["slice-upi-official"]
+        }
+      ],
+      "upi_handles": [
+        {"suffix": "sliceaxis", "status": "unverified"},
+        {"suffix": "slicepay", "status": "unverified"},
+        {"suffix": "slc", "status": "unverified"}
+      ],
+      "sources": [
+        {
+          "id": "slice-upi-official",
+          "name": "slice official UPI and banking website",
+          "url": "https://slice.bank.in/",
+          "checked_on": "2026-11-29"
+        }
+      ]
+    },
+    {
+      "id": "fi-money",
+      "name": "Fi Money",
+      "category": "third_party_upi_app",
+      "status": "unverified",
+      "reviewed_on": "2026-11-29",
+      "official_domains": [],
+      "upi_handles": [
+        {"suffix": "fifederal", "status": "unverified"}
+      ],
+      "sources": [
+        {
+          "id": "fi-money-service-status",
+          "name": "Fi Money official service update",
+          "url": "https://fi.money/",
+          "checked_on": "2026-11-29"
+        }
+      ]
+    },
+    {
+      "id": "jupiter",
+      "name": "Jupiter",
+      "category": "third_party_upi_app",
+      "status": "unverified",
+      "reviewed_on": "2026-11-29",
+      "official_domains": [],
+      "upi_handles": [
+        {"suffix": "jupiteraxis", "status": "unverified"}
+      ],
+      "sources": []
+    },
+    {
+      "id": "famapp",
+      "name": "FamApp",
+      "category": "third_party_upi_app",
+      "status": "verified",
+      "reviewed_on": "2026-11-29",
+      "official_domains": [
+        {
+          "domain": "famapp.in",
+          "status": "verified",
+          "source_ids": ["famapp-upi-official"]
+        }
+      ],
+      "upi_handles": [
+        {"suffix": "fam", "status": "unverified"},
+        {"suffix": "yesfam", "status": "unverified"}
+      ],
+      "sources": [
+        {
+          "id": "famapp-upi-official",
+          "name": "FamApp official UPI website",
+          "url": "https://www.famapp.in/",
+          "checked_on": "2026-11-29"
+        }
+      ]
+    },
+    {
+      "id": "imobile-pay",
+      "name": "iMobile Pay",
+      "category": "bank_app",
+      "status": "verified",
+      "reviewed_on": "2026-11-29",
+      "official_domains": [
+        {
+          "domain": "icici.bank.in",
+          "status": "verified",
+          "source_ids": ["icici-imobile-official"]
+        }
+      ],
+      "upi_handles": [
+        {"suffix": "icici", "status": "unverified"}
+      ],
+      "sources": [
+        {
+          "id": "icici-imobile-official",
+          "name": "ICICI Bank iMobile official page",
+          "url": "https://www.icici.bank.in/personal-banking/ways-to-bank/mobile-banking/imobile",
+          "checked_on": "2026-11-29"
+        }
+      ]
+    },
+    {
+      "id": "bhim-sbi-pay-yono-sbi",
+      "name": "BHIM SBI Pay / YONO SBI",
+      "category": "bank_app",
+      "status": "unverified",
+      "reviewed_on": "2026-11-29",
+      "official_domains": [],
+      "upi_handles": [
+        {"suffix": "sbi", "status": "unverified"}
+      ],
+      "sources": []
+    },
+    {
+      "id": "hdfc-bank-payzapp",
+      "name": "HDFC Bank / PayZapp",
+      "category": "payment_app",
+      "status": "verified",
+      "reviewed_on": "2026-11-29",
+      "official_domains": [
+        {
+          "domain": "hdfc.bank.in",
+          "status": "verified",
+          "source_ids": ["hdfc-payzapp-official"]
+        }
+      ],
+      "upi_handles": [
+        {"suffix": "pz", "status": "unverified"}
+      ],
+      "sources": [
+        {
+          "id": "hdfc-payzapp-official",
+          "name": "HDFC Bank PayZapp official page",
+          "url": "https://www.hdfc.bank.in/ps/payzapp",
+          "checked_on": "2026-11-29"
+        }
+      ]
+    },
+    {
+      "id": "axis-mobile-axis-pay",
+      "name": "Axis Mobile / Axis Pay",
+      "category": "bank_app",
+      "status": "unverified",
+      "reviewed_on": "2026-11-29",
+      "official_domains": [],
+      "upi_handles": [],
+      "sources": []
+    },
+    {
+      "id": "bob-world-bhim-baroda-pay",
+      "name": "bob World / BHIM Baroda Pay",
+      "category": "bank_app",
+      "status": "unverified",
+      "reviewed_on": "2026-11-29",
+      "official_domains": [],
+      "upi_handles": [
+        {"suffix": "barodampay", "status": "unverified"}
+      ],
+      "sources": []
+    },
+    {
+      "id": "bhim-pnb",
+      "name": "BHIM PNB",
+      "category": "bank_app",
+      "status": "unverified",
+      "reviewed_on": "2026-11-29",
+      "official_domains": [],
+      "upi_handles": [
+        {"suffix": "pnb", "status": "unverified"}
+      ],
+      "sources": []
+    },
+    {
+      "id": "airtel-thanks-payments-bank",
+      "name": "Airtel Thanks / Airtel Payments Bank",
+      "category": "bank_app",
+      "status": "unverified",
+      "reviewed_on": "2026-11-29",
+      "official_domains": [],
+      "upi_handles": [
+        {"suffix": "airtel", "status": "unverified"}
+      ],
+      "sources": []
+    },
+    {
+      "id": "myjio",
+      "name": "MyJio",
+      "category": "bank_app",
+      "status": "unverified",
+      "reviewed_on": "2026-11-29",
+      "official_domains": [],
+      "upi_handles": [
+        {"suffix": "jio", "status": "unverified"}
+      ],
+      "sources": []
+    },
+    {
+      "id": "kotak811-kotak-mobile",
+      "name": "Kotak811 / Kotak Mobile Banking",
+      "category": "bank_app",
+      "status": "unverified",
+      "reviewed_on": "2026-11-29",
+      "official_domains": [],
+      "upi_handles": [
+        {"suffix": "kotak", "status": "unverified"},
+        {"suffix": "kotak811", "status": "unverified"}
+      ],
+      "sources": []
+    },
+    {
+      "id": "indoasis",
+      "name": "IndOASIS",
+      "category": "bank_app",
+      "status": "unverified",
+      "reviewed_on": "2026-11-29",
+      "official_domains": [],
+      "upi_handles": [
+        {"suffix": "indianbank", "status": "unverified"},
+        {"suffix": "allbank", "status": "unverified"}
+      ],
+      "sources": []
+    },
+    {
+      "id": "bhim-canara",
+      "name": "BHIM Canara",
+      "category": "bank_app",
+      "status": "unverified",
+      "reviewed_on": "2026-11-29",
+      "official_domains": [],
+      "upi_handles": [
+        {"suffix": "cnrb", "status": "unverified"}
+      ],
+      "sources": []
+    },
+    {
+      "id": "canara-ai1",
+      "name": "Canara ai1 Mobile Banking",
+      "category": "bank_app",
+      "status": "verified",
+      "reviewed_on": "2026-11-29",
+      "official_domains": [
+        {
+          "domain": "canarabank.bank.in",
+          "status": "verified",
+          "source_ids": ["canara-ai1-official"]
+        }
+      ],
+      "upi_handles": [],
+      "sources": [
+        {
+          "id": "canara-ai1-official",
+          "name": "Canara Bank mobile banking and UPI",
+          "url": "https://www.canarabank.bank.in/pages/mobile-banking",
+          "checked_on": "2026-11-29"
+        }
+      ]
+    },
+    {
+      "id": "bhim-boi",
+      "name": "BHIM BOI",
+      "category": "bank_app",
+      "status": "unverified",
+      "reviewed_on": "2026-11-29",
+      "official_domains": [],
+      "upi_handles": [
+        {"suffix": "boi", "status": "unverified"}
+      ],
+      "sources": []
+    },
+    {
+      "id": "razorpay",
+      "name": "Razorpay",
+      "category": "payment_gateway",
+      "status": "verified",
+      "reviewed_on": "2026-11-29",
+      "official_domains": [
+        {
+          "domain": "razorpay.com",
+          "status": "verified",
+          "source_ids": ["razorpay-official-site"]
+        }
+      ],
+      "upi_handles": [],
+      "sources": [
+        {
+          "id": "razorpay-official-site",
+          "name": "Razorpay official website",
+          "url": "https://razorpay.com/",
+          "checked_on": "2026-11-29"
+        }
+      ]
+    },
+    {
+      "id": "cashfree",
+      "name": "Cashfree Payments",
+      "category": "payment_gateway",
+      "status": "verified",
+      "reviewed_on": "2026-11-29",
+      "official_domains": [
+        {
+          "domain": "cashfree.com",
+          "status": "verified",
+          "source_ids": ["cashfree-payment-gateway"]
+        }
+      ],
+      "upi_handles": [],
+      "sources": [
+        {
+          "id": "cashfree-payment-gateway",
+          "name": "Cashfree Payments official website",
+          "url": "https://www.cashfree.com/",
+          "checked_on": "2026-11-29"
+        }
+      ]
+    },
+    {
+      "id": "payu",
+      "name": "PayU",
+      "category": "payment_gateway",
+      "status": "verified",
+      "reviewed_on": "2026-11-29",
+      "official_domains": [
+        {
+          "domain": "payu.in",
+          "status": "verified",
+          "source_ids": ["payu-official-site"]
+        }
+      ],
+      "upi_handles": [],
+      "sources": [
+        {
+          "id": "payu-official-site",
+          "name": "PayU official website",
+          "url": "https://payu.in/",
+          "checked_on": "2026-11-29"
+        }
+      ]
+    },
+    {
+      "id": "ccavenue",
+      "name": "CCAvenue",
+      "category": "payment_gateway",
+      "status": "verified",
+      "reviewed_on": "2026-11-29",
+      "official_domains": [
+        {
+          "domain": "ccavenue.com",
+          "status": "verified",
+          "source_ids": ["ccavenue-official-site"]
+        }
+      ],
+      "upi_handles": [],
+      "sources": [
+        {
+          "id": "ccavenue-official-site",
+          "name": "CCAvenue official website",
+          "url": "https://www.ccavenue.com/",
+          "checked_on": "2026-11-29"
+        }
+      ]
+    },
+    {
+      "id": "billdesk",
+      "name": "BillDesk",
+      "category": "payment_gateway",
+      "status": "verified",
+      "reviewed_on": "2026-11-29",
+      "official_domains": [
+        {
+          "domain": "billdesk.com",
+          "status": "verified",
+          "source_ids": ["billdesk-official-site"]
+        }
+      ],
+      "upi_handles": [],
+      "sources": [
+        {
+          "id": "billdesk-official-site",
+          "name": "BillDesk official website",
+          "url": "https://www.billdesk.com/web/",
+          "checked_on": "2026-11-29"
+        }
+      ]
+    },
+    {
+      "id": "phonepe-payment-gateway",
+      "name": "PhonePe Payment Gateway",
+      "category": "payment_gateway",
+      "status": "verified",
+      "reviewed_on": "2026-11-29",
+      "official_domains": [
+        {
+          "domain": "business.phonepe.com",
+          "status": "verified",
+          "source_ids": ["phonepe-payment-gateway"]
+        }
+      ],
+      "upi_handles": [],
+      "sources": [
+        {
+          "id": "phonepe-payment-gateway",
+          "name": "PhonePe Payment Gateway",
+          "url": "https://business.phonepe.com/payment-gateway",
+          "checked_on": "2026-11-29"
+        }
+      ]
+    }
+  ]
+}

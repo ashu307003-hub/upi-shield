@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { verdictLabel } from "../lib/presentation";
-
-const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+import { detectionsApi } from "../lib/api/detections";
+import { ApiError } from "../lib/api/client";
+import { systemApi } from "../lib/api/system";
+import { SkeletonTable } from "../components/SkeletonTable";
 
 type Detection = {
   id: number;
@@ -50,6 +52,7 @@ export default function Home() {
   const [query, setQuery] = useState("");
   const [verdictFilter, setVerdictFilter] = useState("all");
   const [health, setHealth] = useState<Health | null>(null);
+  const [healthError, setHealthError] = useState(false);
 
   const [url, setUrl] = useState("");
   const [keywords, setKeywords] = useState("upi,payment,otp,pin");
@@ -77,11 +80,8 @@ export default function Home() {
     setLoading(true);
     setError("");
 
-    fetch(`${API}/detections`, { credentials: "include" })
-      .then((r) => {
-        if (!r.ok) throw Error(`API ${r.status}`);
-        return r.json();
-      })
+    detectionsApi
+      .list<Detection>()
       .then(setDetections)
       .catch(() =>
         setError("We couldn’t load your website checks. Refresh the page and try again.")
@@ -94,15 +94,7 @@ export default function Home() {
   setEvaluationError("");
 
   try {
-    const r = await fetch(`${API}/evaluation`, {
-      credentials: "include",
-    });
-
-    if (!r.ok) {
-      throw Error(`Evaluation API ${r.status}`);
-    }
-
-    const data = await r.json();
+    const data = await detectionsApi.evaluation<any>();
     setEvaluation(data);
   } catch (e) {
     setEvaluationError(
@@ -116,10 +108,16 @@ export default function Home() {
   useEffect(() => {
     load();
 
-    fetch(`${API}/health`)
-      .then((r) => r.json())
-      .then(setHealth)
-      .catch(() => setHealth(null));
+    systemApi
+      .health<Health>()
+      .then((result) => {
+        setHealth(result);
+        setHealthError(false);
+      })
+      .catch(() => {
+        setHealth(null);
+        setHealthError(true);
+      });
 
     loadEvaluation();
   }, []);
@@ -208,35 +206,18 @@ export default function Home() {
     setCaptureMessage("");
 
     try {
-      const r = await fetch(`${API}/captures`, {
-        method: "POST",
-        credentials: "include",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
+      const p = await detectionsApi.capture<Detection>({
           url,
           brand_keywords: keywords
             .split(",")
             .map((x) => x.trim())
             .filter(Boolean),
-        }),
       });
-
-      const p = await r.json();
-
-      if (!r.ok) {
-        throw Error(
-          p.detail?.message ??
-          p.detail ??
-          `API ${r.status}`
-        );
-      }
 
       setCaptureMessage(
         `Check complete: ${verdictLabel(p.verdict)} · risk score ${(
           Number(p.score) * 100
-        ).toFixed(0)}% · check #${p.id}`
+        ).toFixed(0)} / 100 · check #${p.id}`
       );
 
       setUrl("");
@@ -270,24 +251,12 @@ export default function Home() {
     form.append("screenshot", analysisFile);
 
     try {
-      const r = await fetch(`${API}/analyze-upload`, {
-        method: "POST",
-        credentials: "include",
-        body: form,
-      });
-
-      const p = await r.json();
-
-      if (!r.ok) {
-        throw Error(
-          p.detail ?? `API ${r.status}`
-        );
-      }
+      const p = await detectionsApi.analyzeScreenshot<Detection>(form);
 
       setAnalysisMessage(
         `Screenshot checked: ${verdictLabel(p.verdict)} · risk score ${(
           Number(p.score) * 100
-        ).toFixed(0)}% · check #${p.id}`
+        ).toFixed(0)} / 100 · check #${p.id}`
       );
 
       load();
@@ -318,21 +287,15 @@ export default function Home() {
     form.append("apk", input.files[0]);
 
     try {
-      const r = await fetch(
-        `${API}/apps/inspect-upload`,
-        {
-          method: "POST",
-          credentials: "include",
-          body: form,
-        }
-      );
-
-      const p = await r.json();
+      const p = await detectionsApi.inspectApp<{
+        filename: string;
+        dex_files: number;
+        native_libraries: number;
+        suspicious_permission_markers?: string[];
+      }>(form);
 
       setAnalysisMessage(
-        r.ok
-          ? `App file checked: ${p.filename}. Found ${p.dex_files} code files, ${p.native_libraries} additional components, and ${p.suspicious_permission_markers?.length ?? 0} permission warnings.`
-          : p.detail ?? "We couldn’t check this app file."
+        `App file checked: ${p.filename}. Found ${p.dex_files} code files, ${p.native_libraries} additional components, and ${p.suspicious_permission_markers?.length ?? 0} permission warnings.`
       );
     } catch (e) {
       setAnalysisMessage(
@@ -348,25 +311,12 @@ export default function Home() {
     setReportMessage(null);
 
     try {
-      const response = await fetch(
-        `${API}/reports?section=${reportSection}`,
-        { credentials: "include" }
-      );
-
-      if (response.status === 401) {
-        throw new Error("Please sign in again to download a report.");
-      }
-      if (response.status === 503) {
-        throw new Error("Test results are not available right now.");
-      }
-      if (!response.ok) {
-        throw new Error("We couldn’t create that report. Please try again.");
-      }
-      if (!response.headers.get("content-type")?.includes("application/pdf")) {
+      const { blob: report, contentType } =
+        await detectionsApi.report(reportSection);
+      if (!contentType?.includes("application/pdf")) {
         throw new Error("We couldn’t create that report. Please try again.");
       }
 
-      const report = await response.blob();
       if (!report.size) {
         throw new Error("The report is empty. Please try again.");
       }
@@ -386,13 +336,17 @@ export default function Home() {
         text: "Your report has been downloaded.",
         kind: "success",
       });
-    } catch (error) {
+    } catch (error: unknown) {
       const message =
-        error instanceof Error && error.name === "TypeError"
-          ? "We couldn’t connect to create the report. Check your connection and try again."
-          : error instanceof Error
-            ? error.message
-            : "We couldn’t create that report. Please try again.";
+        error instanceof ApiError && error.status === 401
+          ? "Please sign in again to download a report."
+          : error instanceof ApiError && error.status === 503
+            ? "Test results are not available right now."
+            : error instanceof Error && error.name === "TypeError"
+              ? "We couldn’t connect to create the report. Check your connection and try again."
+              : error instanceof Error
+                ? error.message
+                : "We couldn’t create that report. Please try again.";
       setReportMessage({ text: message, kind: "error" });
     } finally {
       setReportLoading(false);
@@ -424,14 +378,17 @@ export default function Home() {
             className="button"
             onClick={load}
           >
-            ↻ Refresh checks
+            Refresh checks
           </button>
 
           <Link
             href="/graph"
             className="button primary"
           >
-            Website connections →
+            Website connections
+          </Link>
+          <Link href="/providers" className="button">
+            Provider references
           </Link>
         </div>
       </header>
@@ -539,7 +496,9 @@ export default function Home() {
               fontSize: 20,
             }}
           >
-            {health?.status === "ok"
+            {healthError
+              ? "Unavailable"
+              : health?.status === "ok"
               ? "Online"
               : health?.status === "degraded"
                 ? "Partly available"
@@ -547,14 +506,15 @@ export default function Home() {
           </div>
 
           <div className="stat-note">
-            Saved data{" "}
-            {health?.services?.database
-              ? "✓"
-              : "…"}{" "}
-            · Website links{" "}
-            {health?.services?.neo4j
-              ? "✓"
-              : "…"}
+            {healthError
+              ? "Could not connect to the API."
+              : (
+                <>
+                  Saved data{" "}
+                  {health?.services?.database ? "Available" : "Unavailable"} · Website links{" "}
+                  {health?.services?.neo4j ? "Available" : "Unavailable"}
+                </>
+              )}
           </div>
         </div>
       </section>
@@ -602,7 +562,7 @@ export default function Home() {
               </span>
 
               <strong>
-                {(averageRisk * 100).toFixed(0)}%
+                {(averageRisk * 100).toFixed(0)} / 100
               </strong>
             </div>
           </div>
@@ -721,7 +681,7 @@ export default function Home() {
                     className={`trend-column ${detection.verdict}`}
                     title={`Check #${detection.id} · risk score ${(
                       Number(detection.score) * 100
-                    ).toFixed(0)}%`}
+                    ).toFixed(0)} / 100`}
                   >
                     <div
                       className="trend-bar"
@@ -731,7 +691,7 @@ export default function Home() {
                     />
 
                     <span className="trend-score">
-                      {(Number(detection.score) * 100).toFixed(0)}%
+                      {(Number(detection.score) * 100).toFixed(0)} / 100
                     </span>
 
                     <small>
@@ -1001,7 +961,7 @@ export default function Home() {
                 {Number(
                   evaluation.latency?.minimum_ms ?? 0
                 ).toFixed(1)}
-                –
+                -
                 {Number(
                   evaluation.latency?.maximum_ms ?? 0
                 ).toFixed(1)}
@@ -1078,7 +1038,7 @@ export default function Home() {
           >
             {captureLoading
               ? "Checking…"
-              : "Check website →"}
+              : "Check website"}
           </button>
         </form>
 
@@ -1160,7 +1120,7 @@ export default function Home() {
           >
             {analysisLoading
               ? "Analyzing…"
-              : "Check screenshot →"}
+              : "Check screenshot"}
           </button>
         </form>
 
@@ -1208,7 +1168,7 @@ export default function Home() {
           <div />
 
           <button className="button primary">
-            Check app file →
+            Check app file
           </button>
         </form>
       </section>
@@ -1270,9 +1230,7 @@ export default function Home() {
 
       <section className="panel table-wrap">
         {loading ? (
-          <div className="empty">
-            Loading website checks…
-          </div>
+          <SkeletonTable label="Loading website checks" columns={5} />
         ) : error ? (
           <div className="error-box">
             {error}
@@ -1287,7 +1245,7 @@ export default function Home() {
               <tr>
                 <th>WEBSITE</th>
                 <th>BRAND</th>
-                <th>RISK SCORE</th>
+                <th>RISK SCORE / 100</th>
                 <th>RESULT</th>
                 <th>DETAILS</th>
               </tr>
@@ -1318,7 +1276,7 @@ export default function Home() {
                   </td>
 
                   <td className="score">
-                    {(Number(d.score) * 100).toFixed(0)}%
+                    {(Number(d.score) * 100).toFixed(0)} / 100
                   </td>
 
                   <td>
@@ -1334,7 +1292,7 @@ export default function Home() {
                       href={`/detail/${d.id}`}
                       className="stat-label"
                     >
-                      See why →
+                      See details
                     </Link>
                   </td>
                 </tr>

@@ -2,6 +2,7 @@ from collections import Counter
 from contextlib import asynccontextmanager
 from html import escape
 import hmac
+from io import BytesIO
 import json
 import logging
 import secrets
@@ -28,6 +29,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
+from PIL import Image, UnidentifiedImageError
 from pydantic import ValidationError
 from starlette.datastructures import UploadFile as StarletteUploadFile
 from starlette.types import Scope
@@ -39,6 +41,10 @@ from .auth import (
     SESSION_COOKIE_NAME,
     SESSION_TTL,
     authenticate_analyst,
+    begin_mfa_challenge,
+    complete_mfa_challenge,
+    confirm_mfa_enrollment,
+    consume_auth_rate_limit,
     create_analyst,
     create_session,
     find_analyst_by_email,
@@ -59,6 +65,7 @@ from .crawler.app_inspector import inspect_apk
 from .db import (
     ActivityEvent,
     AnalystUser,
+    DetectionRecord,
     close_connections,
     db_health,
     DetectionRecord,
@@ -91,12 +98,20 @@ from .models import (
     DiscoverRequest,
     EmailTokenRequest,
     GraphObservation,
+    MFACompletionRequest,
+    MFAConfirmationRequest,
     PageVisitRequest,
     PasswordResetCompletion,
     PasswordResetRequest,
     RegisterRequest,
     ResendVerificationRequest,
     QrCheckRequest,
+)
+from .provider_catalog import (
+    DOMAIN_CAVEAT,
+    payment_provider_catalog,
+    provider_reference_for_vpa,
+    providers_for_domain,
 )
 from .takedown.report import create_report
 from .threat_intel import (
@@ -118,16 +133,62 @@ BROWSER_EXTENSION_ORIGINS = tuple(
 logger = logging.getLogger(__name__)
 PRIVATE_ID_DIRECTORY = Path(__file__).resolve().parents[1] / "data" / "private_ids"
 MAX_ID_CARD_SIZE = 5 * 1024 * 1024
+MAX_SCREENSHOT_PIXELS = 50_000_000
 
 
 class ArtifactStaticFiles(StaticFiles):
     async def get_response(self, path: str, scope: Scope) -> Response:
         request = Request(scope)
-        user = await find_analyst_by_session(
+        configured_key = get_settings().admin_api_key
+        supplied_key = request.headers.get("x-api-key", "")
+        is_admin_key = bool(
+            configured_key
+            and supplied_key
+            and hmac.compare_digest(configured_key, supplied_key)
+        )
+        authorization = request.headers.get("authorization", "")
+        scheme, _, bearer_token = authorization.partition(" ")
+        user = None if is_admin_key else await find_analyst_by_session(
             request.cookies.get(SESSION_COOKIE_NAME)
+            or (
+                bearer_token
+                if scheme.lower() == "bearer"
+                else None
+            )
         )
         if user is None:
-            return PlainTextResponse("Authentication required", status_code=401)
+            if not is_admin_key:
+                return PlainTextResponse(
+                    "Authentication required",
+                    status_code=401,
+                )
+        elif not _is_admin_user(user):
+            artifact_path = (Path("data/captures") / path).resolve()
+            candidate_paths = {
+                str(artifact_path),
+                str(Path("data/captures") / path),
+                path,
+            }
+            async with session_factory() as session:
+                result = await session.execute(
+                    select(DetectionRecord).where(
+                        or_(
+                            DetectionRecord.screenshot.in_(candidate_paths),
+                            DetectionRecord.dom.in_(candidate_paths),
+                        )
+                    )
+                )
+                records = result.scalars().all()
+            owns_artifact = any(
+                record.owner_id == user.id
+                and any(
+                    Path(stored_path).resolve() == artifact_path
+                    for stored_path in (record.screenshot, record.dom)
+                )
+                for record in records
+            )
+            if not owns_artifact:
+                return PlainTextResponse("Artifact not found", status_code=404)
 
         response = await super().get_response(path, scope)
         if path.lower().endswith(".html"):
@@ -158,12 +219,7 @@ for directory in (
 async def lifespan(_: FastAPI):
     await init_db()
     if await neo4j_health():
-        try:
-            await init_schema()
-        except Exception:
-            logger.exception(
-                "Neo4j schema initialization failed; graph features may be unavailable"
-            )
+        await init_schema()
     else:
         logger.warning(
             "Neo4j is unavailable; starting API without graph schema initialization"
@@ -248,10 +304,29 @@ def require_frontend_origin(request: Request) -> None:
         raise HTTPException(status_code=403, detail="Untrusted request origin")
 
 
+def _trusted_origin(origin: str | None) -> bool:
+    return origin in (*FRONTEND_ORIGINS, *BROWSER_EXTENSION_ORIGINS)
+
+
+@app.middleware("http")
+async def enforce_browser_csrf(request: Request, call_next):
+    if request.method not in {"GET", "HEAD", "OPTIONS"}:
+        origin = request.headers.get("origin")
+        out_of_band_paths = {"/auth/verify", "/auth/reset-password"}
+        has_session_cookie = bool(request.cookies.get(SESSION_COOKIE_NAME))
+        if (
+            has_session_cookie
+            and request.url.path not in out_of_band_paths
+            and not _trusted_origin(origin)
+        ):
+            return Response("A trusted Origin is required", status_code=403)
+    return await call_next(request)
+
+
 async def require_api_key(
     request: Request,
     x_api_key: str | None = Header(default=None),
-) -> None:
+) -> AnalystUser | None:
 
     configured_key = get_settings().admin_api_key
 
@@ -259,12 +334,13 @@ async def require_api_key(
         x_api_key,
         configured_key,
     ):
-        return
+        return None
 
     if request.method not in {"GET", "HEAD", "OPTIONS"}:
-        require_frontend_origin(request)
+        if not _trusted_origin(request.headers.get("origin")):
+            raise HTTPException(status_code=403, detail="Untrusted request origin")
 
-    await get_current_user(request)
+    return await get_current_user(request)
 
 
 # ============================================================
@@ -320,6 +396,11 @@ async def health() -> dict:
     }
 
 
+@app.get("/reference/payment-providers")
+async def get_payment_provider_references() -> dict:
+    return payment_provider_catalog()
+
+
 # ============================================================
 # Analyst authentication
 # ============================================================
@@ -335,6 +416,97 @@ def _is_secure_request(request: Request) -> bool:
 def client_ip_address(request: Request) -> str:
     client = request.client
     return client.host if client and client.host else "Unavailable"
+
+
+async def enforce_auth_rate_limit(
+    request: Request,
+    scope: str,
+    *,
+    limit: int,
+    window_seconds: int = 60,
+    account: str | None = None,
+) -> None:
+    identities = [("ip", client_ip_address(request))]
+    if account:
+        identities.append(("account", account))
+    retry_after = 0
+    try:
+        for kind, identity in identities:
+            retry_after = await consume_auth_rate_limit(
+                f"{scope}:{kind}",
+                identity,
+                limit=limit,
+                window_seconds=window_seconds,
+            )
+            if retry_after:
+                break
+    except Exception as error:
+        logger.exception("Durable authentication rate limiter is unavailable")
+        raise HTTPException(
+            status_code=503,
+            detail="Authentication is temporarily unavailable",
+        ) from error
+    if retry_after:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many requests. Try again later.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+
+def _client_type_from_request(request: Request) -> str:
+    origin = request.headers.get("origin")
+    return "web" if _trusted_origin(origin) else "mobile"
+
+
+def _is_admin_user(user: AnalystUser) -> bool:
+    admins = {
+        email.strip().lower()
+        for email in get_settings().admin_emails.split(",")
+        if email.strip()
+    }
+    return user.email.lower() in admins
+
+
+def _detection_owner_filter(user: AnalystUser | None) -> int | None:
+    if user is None or _is_admin_user(user):
+        return None
+    return user.id
+
+
+async def graph_for_analyst(user: AnalystUser | None) -> dict:
+    if user is None or _is_admin_user(user):
+        return await graph_snapshot()
+
+    async with session_factory() as session:
+        detections = await get_detections(
+            session,
+            owner_id=user.id,
+        )
+
+    nodes: dict[str, dict] = {}
+    links: list[dict[str, str]] = []
+    for detection in detections:
+        domain = urlsplit(detection.url).hostname or detection.url
+        nodes.setdefault(
+            domain,
+            {"id": domain, "type": "Domain", "label": domain},
+        )
+        brand = (detection.brand or "").strip()
+        if brand:
+            brand_id = f"brand:{brand}"
+            nodes.setdefault(
+                brand_id,
+                {"id": brand_id, "type": "Brand", "label": brand},
+            )
+            links.append(
+                {
+                    "source": domain,
+                    "target": brand_id,
+                    "relation": "MATCHES_BRAND",
+                }
+            )
+    return {"nodes": list(nodes.values()), "links": links}
 
 
 def set_session_cookie(response: Response, request: Request, token: str) -> None:
@@ -384,6 +556,53 @@ def analyst_response(user) -> dict:
     }
 
 
+async def authenticated_login_response(
+    user: AnalystUser,
+    request: Request,
+    client_type: str,
+) -> Response | dict:
+    login_time = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    try:
+        await send_email(
+            user.email,
+            "New sign-in to your UPI Shield account",
+            (
+                f"Hello {user.full_name},\n\n"
+                f"Your UPI Shield {client_type} app signed in.\n\n"
+                f"Login time: {login_time} UTC\n"
+                f"IP address: {client_ip_address(request)}\n\n"
+                "If this was not you, contact your workspace administrator."
+            ),
+        )
+    except (OSError, RuntimeError, smtplib.SMTPException) as error:
+        logger.exception("Login notification email delivery failed")
+        await save_activity_event(
+            "login_notification_failed",
+            user_id=user.id,
+        )
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Sign-in notification could not be sent. Check the email "
+                "provider configuration and retry."
+            ),
+        ) from error
+
+    await record_login(user)
+    token = await create_session(user.id)
+    if client_type == "mobile":
+        return {
+            "user": analyst_response(user),
+            "session_token": token,
+        }
+    response = Response(
+        content=json.dumps({"user": analyst_response(user)}),
+        media_type="application/json",
+    )
+    set_session_cookie(response, request, token)
+    return response
+
+
 async def parse_registration_request(
     request: Request,
 ) -> tuple[RegisterRequest, StarletteUploadFile | None]:
@@ -431,6 +650,62 @@ async def parse_registration_request(
     return credentials, student_id_card
 
 
+async def _read_limited_upload(
+    upload: StarletteUploadFile,
+    max_bytes: int,
+    label: str,
+) -> bytes:
+    try:
+        content = await upload.read(max_bytes + 1)
+    finally:
+        await upload.close()
+    if len(content) > max_bytes:
+        raise HTTPException(
+            status_code=413,
+            detail=f"{label} exceeds upload size limit",
+        )
+    return content
+
+
+def _validate_screenshot_content(content: bytes, content_type: str | None) -> str:
+    supported_formats = {
+        "PNG": ("image/png", ".png"),
+        "JPEG": ("image/jpeg", ".jpg"),
+        "WEBP": ("image/webp", ".webp"),
+    }
+    try:
+        with Image.open(BytesIO(content)) as image:
+            image_format = image.format
+            supported = supported_formats.get(image_format or "")
+            if supported is None:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Upload a valid PNG, JPEG, or WebP screenshot",
+                )
+            if content_type != supported[0]:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Screenshot content type does not match the image",
+                )
+            if image.width * image.height > MAX_SCREENSHOT_PIXELS:
+                raise HTTPException(
+                    status_code=413,
+                    detail="Screenshot dimensions exceed the allowed limit",
+                )
+            image.verify()
+            return supported[1]
+    except (
+        Image.DecompressionBombError,
+        OSError,
+        UnidentifiedImageError,
+        ValueError,
+    ) as error:
+        raise HTTPException(
+            status_code=400,
+            detail="Upload a valid PNG, JPEG, or WebP screenshot",
+        ) from error
+
+
 async def save_student_id_card(upload: StarletteUploadFile) -> str:
     content = await upload.read(MAX_ID_CARD_SIZE + 1)
     await upload.close()
@@ -471,6 +746,13 @@ async def save_student_id_card(upload: StarletteUploadFile) -> str:
 async def register(request: Request) -> Response:
     require_frontend_origin(request)
     credentials, student_id_card = await parse_registration_request(request)
+    await enforce_auth_rate_limit(
+        request,
+        "registration",
+        limit=5,
+        window_seconds=3600,
+        account=credentials.email,
+    )
     document_name = (
         await save_student_id_card(student_id_card)
         if student_id_card is not None
@@ -558,7 +840,16 @@ async def register(request: Request) -> Response:
 
 
 @app.post("/auth/verify")
-async def verify_email(credentials: EmailTokenRequest) -> dict:
+async def verify_email(
+    credentials: EmailTokenRequest,
+    request: Request,
+) -> dict:
+    await enforce_auth_rate_limit(
+        request,
+        "email-verification",
+        limit=10,
+        account=credentials.token,
+    )
     user = await verify_analyst_email(credentials.token)
     if user is None:
         raise HTTPException(
@@ -599,7 +890,14 @@ async def send_password_reset_email(
 async def forgot_password(
     credentials: PasswordResetRequest,
     background_tasks: BackgroundTasks,
+    request: Request,
 ) -> dict:
+    await enforce_auth_rate_limit(
+        request,
+        "password-reset-request",
+        limit=3,
+        account=credentials.email,
+    )
     user = await find_analyst_by_email(credentials.email)
     if user is not None and user.is_verified:
         token = await issue_password_reset_token(
@@ -640,7 +938,16 @@ async def forgot_password(
 
 
 @app.post("/auth/reset-password")
-async def reset_password(credentials: PasswordResetCompletion) -> dict:
+async def reset_password(
+    credentials: PasswordResetCompletion,
+    request: Request,
+) -> dict:
+    await enforce_auth_rate_limit(
+        request,
+        "password-reset-completion",
+        limit=5,
+        account=credentials.token,
+    )
     if not await reset_analyst_password(credentials.token, credentials.password):
         raise HTTPException(
             status_code=400,
@@ -694,6 +1001,12 @@ async def resend_verification(
     request: Request,
 ) -> dict:
     require_frontend_origin(request)
+    await enforce_auth_rate_limit(
+        request,
+        "verification-resend",
+        limit=3,
+        account=credentials.email,
+    )
     await _send_confirmation_email_if_needed(credentials.email)
 
     return {
@@ -710,6 +1023,13 @@ async def login(
     request: Request,
 ) -> Response:
     require_frontend_origin(request)
+    await enforce_auth_rate_limit(
+        request,
+        "login",
+        limit=5,
+        window_seconds=300,
+        account=credentials.email,
+    )
     try:
         user = await authenticate_analyst(
             credentials.email,
@@ -728,39 +1048,13 @@ async def login(
             detail="Invalid account type, email, or password",
         )
 
-    login_time = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    client_ip = client_ip_address(request)
     try:
-        await send_email(
-            user.email,
-            "New sign-in to your UPI Shield account",
-            (
-                f"Hello {user.full_name},\n\n"
-                "Your UPI Shield account was signed in.\n\n"
-                f"Login time: {login_time} UTC\n"
-                f"IP address: {client_ip}\n\n"
-                "If this was not you, contact your workspace administrator."
-            ),
-        )
-    except (OSError, RuntimeError, smtplib.SMTPException) as error:
-        logger.exception("Login notification email delivery failed")
-        await save_activity_event(
-            "login_notification_failed",
-            user_id=user.id,
-        )
+        return await begin_mfa_challenge(user, "web")
+    except RuntimeError as error:
         raise HTTPException(
             status_code=503,
-            detail="Sign-in notification could not be sent. Check the email provider configuration and retry.",
+            detail="MFA is temporarily unavailable",
         ) from error
-
-    await record_login(user)
-    token = await create_session(user.id)
-    response = Response(
-        content=json.dumps({"user": analyst_response(user)}),
-        media_type="application/json",
-    )
-    set_session_cookie(response, request, token)
-    return response
 
 
 @app.post("/mobile/auth/login")
@@ -768,6 +1062,13 @@ async def mobile_login(
     credentials: AuthCredentials,
     request: Request,
 ) -> dict:
+    await enforce_auth_rate_limit(
+        request,
+        "login",
+        limit=5,
+        window_seconds=300,
+        account=credentials.email,
+    )
     try:
         user = await authenticate_analyst(
             credentials.email,
@@ -786,36 +1087,84 @@ async def mobile_login(
             detail="Invalid account type, email, or password",
         )
 
-    login_time = datetime.now(timezone.utc).isoformat(timespec="seconds")
     try:
-        await send_email(
-            user.email,
-            "New sign-in to your UPI Shield account",
-            (
-                f"Hello {user.full_name},\n\n"
-                "Your UPI Shield mobile app signed in.\n\n"
-                f"Login time: {login_time} UTC\n"
-                f"IP address: {client_ip_address(request)}\n\n"
-                "If this was not you, contact your workspace administrator."
-            ),
-        )
-    except (OSError, RuntimeError, smtplib.SMTPException) as error:
-        logger.exception("Mobile login notification email delivery failed")
-        await save_activity_event(
-            "login_notification_failed",
-            user_id=user.id,
-        )
+        return await begin_mfa_challenge(user, "mobile")
+    except RuntimeError as error:
         raise HTTPException(
             status_code=503,
-            detail="Sign-in notification could not be sent. Check the email provider configuration and retry.",
+            detail="MFA is temporarily unavailable",
         ) from error
 
-    await record_login(user)
-    token = await create_session(user.id)
-    return {
-        "user": analyst_response(user),
-        "session_token": token,
-    }
+
+@app.post("/auth/mfa/complete", response_model=None)
+async def complete_mfa(
+    credentials: MFACompletionRequest,
+    request: Request,
+) -> Response | dict:
+    client_type = _client_type_from_request(request)
+    await enforce_auth_rate_limit(
+        request,
+        "mfa-completion",
+        limit=5,
+        window_seconds=300,
+        account=credentials.challenge_token,
+    )
+    try:
+        result = await complete_mfa_challenge(
+            credentials.challenge_token,
+            credentials.code,
+            client_type,
+        )
+    except RuntimeError as error:
+        raise HTTPException(
+            status_code=503,
+            detail="MFA is temporarily unavailable",
+        ) from error
+    if result is None:
+        raise HTTPException(
+            status_code=400,
+            detail="MFA challenge is invalid or expired",
+        )
+    if result["purpose"] == "setup":
+        return {
+            "setup_complete": True,
+            "recovery_codes": result["recovery_codes"],
+            "acknowledgement_token": result["acknowledgement_token"],
+        }
+    return await authenticated_login_response(
+        result["user"],
+        request,
+        result["client_type"],
+    )
+
+
+@app.post("/auth/mfa/confirm", response_model=None)
+async def confirm_mfa(
+    credentials: MFAConfirmationRequest,
+    request: Request,
+) -> Response | dict:
+    client_type = _client_type_from_request(request)
+    await enforce_auth_rate_limit(
+        request,
+        "mfa-confirmation",
+        limit=5,
+        window_seconds=300,
+        account=credentials.acknowledgement_token,
+    )
+    result = await confirm_mfa_enrollment(
+        credentials.acknowledgement_token,
+        client_type,
+    )
+    if result is None:
+        raise HTTPException(
+            status_code=400,
+            detail="MFA acknowledgement is invalid or expired",
+        )
+    return await authenticated_login_response(
+        result["user"],
+        request,
+        result["client_type"],
+    )
 
 
 @app.post("/mobile/auth/logout", status_code=204)
@@ -833,16 +1182,24 @@ async def mobile_logout(
 async def mobile_dashboard(
     user: AnalystUser = Depends(get_current_user),
 ) -> dict:
+    owner_id = _detection_owner_filter(user)
     async with session_factory() as session:
-        counts = await session.execute(
-            select(DetectionRecord.verdict, func.count(DetectionRecord.id))
-            .group_by(DetectionRecord.verdict)
-        )
-        recent_result = await session.execute(
-            select(DetectionRecord)
-            .order_by(DetectionRecord.created_at.desc())
-            .limit(5)
-        )
+        counts_query = select(
+            DetectionRecord.verdict,
+            func.count(DetectionRecord.id),
+        ).group_by(DetectionRecord.verdict)
+        recent_query = select(DetectionRecord).order_by(
+            DetectionRecord.created_at.desc()
+        ).limit(5)
+        if owner_id is not None:
+            counts_query = counts_query.where(
+                DetectionRecord.owner_id == owner_id
+            )
+            recent_query = recent_query.where(
+                DetectionRecord.owner_id == owner_id
+            )
+        counts = await session.execute(counts_query)
+        recent_result = await session.execute(recent_query)
         recent = recent_result.scalars().all()
 
     verdict_counts = {
@@ -1190,16 +1547,18 @@ async def admin_activity(
 @app.get(
     "/detections",
     response_model=list[DetectionResponse],
-    dependencies=[Depends(require_api_key)],
 )
 async def list_detections(
+    access: AnalystUser | None = Depends(require_api_key),
     verdict: str | None = None,
 ) -> list[DetectionResponse]:
+    owner_id = _detection_owner_filter(access)
 
     async with session_factory() as session:
         records = await get_detections(
             session,
             verdict=verdict,
+            owner_id=owner_id,
         )
 
     return [
@@ -1211,7 +1570,7 @@ async def list_detections(
 @app.post("/browser/check")
 async def check_browser_url(
     payload: BrowserCheckRequest,
-    _: AnalystUser = Depends(require_browser_session),
+    user: AnalystUser = Depends(require_browser_session),
 ) -> dict:
     target = str(payload.url)
     settings = get_settings()
@@ -1251,6 +1610,7 @@ async def check_browser_url(
                 "known_threat": known_threat,
                 "method": method,
                 "signals": signals,
+                "provider_references": providers_for_domain(target),
                 "checked_at": datetime.now(timezone.utc).isoformat(),
                 "scope": (
                     "This click-time check uses threat data, prior analyses, "
@@ -1285,22 +1645,23 @@ async def check_browser_url(
 
     async with session_factory() as session:
         authority = urlsplit(target).netloc.lower()
-        result = await session.execute(
-            select(DetectionRecord)
-            .where(
-                or_(
-                    DetectionRecord.url == target,
-                    func.lower(DetectionRecord.url).like(
-                        f"http://{authority}/%"
-                    ),
-                    func.lower(DetectionRecord.url).like(
-                        f"https://{authority}/%"
-                    ),
+        query = select(DetectionRecord).where(
+            or_(
+                DetectionRecord.url == target,
+                func.lower(DetectionRecord.url).like(
+                    f"http://{authority}/%"
                 ),
-                DetectionRecord.verdict.in_(("phishing", "suspicious")),
-            )
-            .order_by(DetectionRecord.score.desc())
-            .limit(1)
+                func.lower(DetectionRecord.url).like(
+                    f"https://{authority}/%"
+                ),
+            ),
+            DetectionRecord.verdict.in_(("phishing", "suspicious")),
+        )
+        owner_id = _detection_owner_filter(user)
+        if owner_id is not None:
+            query = query.where(DetectionRecord.owner_id == owner_id)
+        result = await session.execute(
+            query.order_by(DetectionRecord.score.desc()).limit(1)
         )
         detection = result.scalar_one_or_none()
 
@@ -1456,6 +1817,7 @@ async def check_mobile_qr(
             "payee_name": payee_name or None,
             "amount": amount or None,
             "currency": query.get("cu", [""])[0].strip()[:8] or None,
+            "provider_reference": provider_reference_for_vpa(vpa),
             "risk_score": confidence,
             "risk_level": risk_level,
             "known_threat": intel is not None,
@@ -1474,11 +1836,11 @@ async def check_mobile_qr(
 @app.post(
     "/detections",
     response_model=DetectionResponse,
-    dependencies=[Depends(require_api_key)],
 )
 async def create_detection(
     payload: DetectionRequest,
     http_request: Request,
+    access: AnalystUser | None = Depends(require_api_key),
 ) -> DetectionResponse:
 
     screenshot_path = Path(payload.screenshot)
@@ -1547,11 +1909,14 @@ async def create_detection(
             detection,
             str(screenshot_path),
             str(dom_path),
+            owner_id=(
+                access.id
+                if access is not None and not _is_admin_user(access)
+                else None
+            ),
         )
 
-    user = await find_analyst_by_session(
-        http_request.cookies.get(SESSION_COOKIE_NAME)
-    )
+    user = access
     await save_activity_event(
         "feature_screenshot_analysis",
         user_id=user.id if user else None,
@@ -1661,6 +2026,7 @@ async def run_capture(
             detection,
             capture_result["screenshot"],
             capture_result["dom"],
+            owner_id=user_id,
         )
 
     await save_activity_event(
@@ -1713,20 +2079,32 @@ async def run_capture(
 @app.post(
     "/captures",
     response_model=DetectionResponse,
-    dependencies=[Depends(require_api_key)],
 )
 async def capture_and_detect(
     request: CaptureRequest,
     http_request: Request,
+    access: AnalystUser | None = Depends(require_api_key),
 ) -> DetectionResponse:
-    user = await find_analyst_by_session(
-        http_request.cookies.get(SESSION_COOKIE_NAME)
-    )
-
     return await run_capture(
         str(request.url),
         request.brand_keywords,
-        user_id=user.id if user else None,
+        user_id=(
+            access.id
+            if access is not None and not _is_admin_user(access)
+            else None
+        ),
+    )
+
+
+@app.post("/mobile/captures", response_model=DetectionResponse)
+async def mobile_capture_and_detect(
+    payload: CaptureRequest,
+    user: AnalystUser = Depends(get_current_user),
+) -> DetectionResponse:
+    return await run_capture(
+        str(payload.url),
+        payload.brand_keywords,
+        user_id=user.id,
     )
 
 
@@ -1737,10 +2115,10 @@ async def capture_and_detect(
 @app.post(
     "/analyze-upload",
     response_model=DetectionResponse,
-    dependencies=[Depends(require_api_key)],
 )
 async def analyze_uploaded_screenshot(
     request: Request,
+    access: AnalystUser | None = Depends(require_api_key),
     url: str = Form(...),
     brand_keywords: str = Form(""),
     screenshot: UploadFile = File(...),
@@ -1768,30 +2146,13 @@ async def analyze_uploaded_screenshot(
             detail="Upload a PNG, JPEG, or WebP screenshot",
         )
 
-    content = await screenshot.read()
-
-    if len(content) > (
-        get_settings().max_upload_mb
-        * 1024
-        * 1024
-    ):
-
-        raise HTTPException(
-            status_code=413,
-            detail="Screenshot exceeds upload size limit",
-        )
-
-    suffix = Path(
-        screenshot.filename or ""
-    ).suffix.lower()
-
-    if suffix not in {
-        ".png",
-        ".jpg",
-        ".jpeg",
-        ".webp",
-    }:
-        suffix = ".png"
+    upload_limit = get_settings().max_upload_mb * 1024 * 1024
+    content = await _read_limited_upload(
+        screenshot,
+        upload_limit,
+        "Screenshot",
+    )
+    suffix = _validate_screenshot_content(content, screenshot.content_type)
 
     output_dir = Path("data/captures")
     output_dir.mkdir(
@@ -1873,11 +2234,14 @@ async def analyze_uploaded_screenshot(
             detection,
             str(screenshot_path),
             str(dom_path),
+            owner_id=(
+                access.id
+                if access is not None and not _is_admin_user(access)
+                else None
+            ),
         )
 
-    user = await find_analyst_by_session(
-        request.cookies.get(SESSION_COOKIE_NAME)
-    )
+    user = access
     await save_activity_event(
         "feature_screenshot_upload",
         user_id=user.id if user else None,
@@ -1959,12 +2323,17 @@ async def discover(
 
 @app.post(
     "/apps/inspect",
-    dependencies=[Depends(require_api_key)],
 )
 async def inspect_app(
     path: str,
     request: Request,
+    access: AnalystUser | None = Depends(require_api_key),
 ) -> dict:
+    if access is not None and not _is_admin_user(access):
+        raise HTTPException(
+            status_code=403,
+            detail="Administrator access is required",
+        )
 
     try:
         result = inspect_apk(path)
@@ -2010,27 +2379,17 @@ async def inspect_app_upload(
             detail="Upload an .apk file",
         )
 
-    content = await apk.read()
-
-    if len(content) > (
-        get_settings().max_upload_mb
-        * 5
-        * 1024
-        * 1024
-    ):
-
-        raise HTTPException(
-            status_code=413,
-            detail="APK exceeds upload size limit",
-        )
+    upload_limit = get_settings().max_upload_mb * 5 * 1024 * 1024
+    content = await _read_limited_upload(apk, upload_limit, "APK")
 
     path = (
         Path("data/evidence")
         / f"apk-{uuid.uuid4().hex}.apk"
     )
-    path.write_bytes(content)
+    path.parent.mkdir(parents=True, exist_ok=True)
 
     try:
+        path.write_bytes(content)
         result = inspect_apk(path)
         user = await find_analyst_by_session(
             request.cookies.get(SESSION_COOKIE_NAME)
@@ -2040,7 +2399,6 @@ async def inspect_app_upload(
             user_id=user.id if user else None,
             metadata={
                 **result,
-                "path": str(path),
             },
         )
         return result
@@ -2054,20 +2412,25 @@ async def inspect_app_upload(
             status_code=400,
             detail=str(error),
         ) from error
+    finally:
+        path.unlink(missing_ok=True)
 
 
 # ============================================================
 # Infrastructure graph
 # ============================================================
 
-@app.get("/graph", dependencies=[Depends(require_api_key)])
-async def get_graph() -> dict:
+@app.get("/graph")
+async def get_graph(
+    access: AnalystUser | None = Depends(require_api_key),
+) -> dict:
+    return await graph_for_analyst(access)
 
-    return await graph_snapshot()
 
-
-@app.get("/graph/clusters", dependencies=[Depends(require_api_key)])
-async def get_graph_clusters() -> dict:
+@app.get("/graph/clusters")
+async def get_graph_clusters(
+    access: AnalystUser | None = Depends(require_api_key),
+) -> dict:
     """
     Run campaign clustering on the current
     infrastructure graph.
@@ -2078,7 +2441,7 @@ async def get_graph_clusters() -> dict:
     actor/campaign.
     """
 
-    graph = await graph_snapshot()
+    graph = await graph_for_analyst(access)
 
     nodes = graph.get(
         "nodes",
@@ -2103,13 +2466,13 @@ async def get_graph_clusters() -> dict:
     }
 
 
-@app.post(
-    "/graph/observations",
-    dependencies=[Depends(require_api_key)],
-)
+@app.post("/graph/observations")
 async def create_graph_observation(
     observation: GraphObservation,
+    access: AnalystUser | None = Depends(require_api_key),
 ) -> dict[str, str]:
+    if access is not None and not _is_admin_user(access):
+        raise HTTPException(status_code=403, detail="Admin access is required")
 
     await init_schema()
 
@@ -2137,7 +2500,7 @@ async def evaluation() -> dict:
 # Dashboard reports
 # ============================================================
 
-@app.get("/reports", dependencies=[Depends(require_api_key)])
+@app.get("/reports")
 async def dashboard_report(
     section: Literal[
         "all",
@@ -2147,9 +2510,11 @@ async def dashboard_report(
         "evaluation",
         "connections",
     ] = "all",
+    access: AnalystUser | None = Depends(require_api_key),
 ) -> Response:
+    owner_id = _detection_owner_filter(access)
     async with session_factory() as session:
-        detections = await get_detections(session)
+        detections = await get_detections(session, owner_id=owner_id)
 
     verdict_counts = Counter(
         detection.verdict
@@ -2257,7 +2622,7 @@ async def dashboard_report(
             )
 
     if section in {"all", "connections"}:
-        graph = await graph_snapshot()
+        graph = await graph_for_analyst(access)
         nodes = graph.get("nodes", [])
         links = graph.get("links", [])
         clusters = cluster_graph(nodes=nodes, links=links)
@@ -2314,16 +2679,18 @@ async def dashboard_report(
 @app.get(
     "/detections/{detection_id}",
     response_model=DetectionResponse,
-    dependencies=[Depends(require_api_key)],
 )
 async def get_detection(
     detection_id: int,
+    access: AnalystUser | None = Depends(require_api_key),
 ) -> DetectionResponse:
 
+    owner_id = _detection_owner_filter(access)
     async with session_factory() as session:
         record = await get_detection_by_id(
             session,
             detection_id,
+            owner_id=owner_id,
         )
 
     if not record:
@@ -2336,17 +2703,21 @@ async def get_detection(
     return response_from_record(record)
 
 
-@app.get(
-    "/detections/{detection_id}/report",
-    dependencies=[Depends(require_api_key)],
-)
+@app.get("/detections/{detection_id}/report")
 async def detection_report(
     detection_id: int,
+    access: AnalystUser | None = Depends(require_api_key),
 ) -> Response:
-
-    detection = await get_detection(
-        detection_id
-    )
+    owner_id = _detection_owner_filter(access)
+    async with session_factory() as session:
+        detection = await get_detection_by_id(
+            session,
+            detection_id,
+            owner_id=owner_id,
+        )
+    if detection is None:
+        raise HTTPException(status_code=404, detail="Detection not found")
+    detection = response_from_record(detection)
 
     evidence = detection.evidence
 
@@ -2366,6 +2737,24 @@ async def detection_report(
             [],
         )
     )
+
+    provider_references = evidence.get("provider_references", [])
+    if provider_references:
+        details.extend(
+            [
+                "",
+                "Provider attribution references (not a safety verdict):",
+                DOMAIN_CAVEAT,
+            ]
+        )
+        for reference in provider_references:
+            details.append(
+                f"- {reference['name']}: {reference['matched_value']}"
+            )
+            details.extend(
+                f"  Source: {source['name']} {source['url']}"
+                for source in reference.get("sources", [])
+            )
 
     details += [
         "",

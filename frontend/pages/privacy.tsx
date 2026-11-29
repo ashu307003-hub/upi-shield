@@ -1,0 +1,88 @@
+import Head from "next/head";
+import { LegalDocument } from "../components/LegalDocument";
+
+export default function PrivacyPolicy() {
+  return (
+    <>
+      <Head>
+        <title>Privacy Policy · UPI Shield</title>
+        <meta name="robots" content="noindex" />
+      </Head>
+      <LegalDocument title="Privacy Policy">
+        <section>
+          <h2>Information handled by the service</h2>
+          <p>
+            Account information can include your name, email address, mobile
+            number, account type, and the student or employment details you
+            provide. Student accounts may include an uploaded student ID card.
+            The service also handles URLs, screenshots, page evidence, analysis
+            results, and application files submitted for authorized checks.
+          </p>
+        </section>
+
+        <section>
+          <h2>Account access and activity</h2>
+          <p>
+            The web dashboard uses a seven-day HttpOnly session cookie.
+            The Android app stores its session token using secure device
+            storage.
+            Successful sign-in notifications include the sign-in time and
+            source IP address in an email to the account holder. Aggregate
+            page-view analytics store route counts only and do not persist
+            visitor IP addresses, cookies, or identifiers.
+          </p>
+          <p>
+            Activity events use the configured retention period, which is 180
+            days by default. Account profiles, detection records, screenshots,
+            and evidence files are not covered by that activity-log cleanup;
+            this codebase does not define an automatic retention period for
+            them. The operator must set and publish those retention rules.
+          </p>
+        </section>
+
+        <section>
+          <h2>How information is used and stored</h2>
+          <p>
+            Submitted material is processed to produce investigation results
+            and may be saved with those results. Account and detection records
+            are stored by the configured database. Evidence and student ID
+            files are stored by the configured service deployment; student ID
+            files are intended to be available only to their signed-in owner.
+          </p>
+          <p>
+            Website checks can contact the submitted site and use configured
+            DNS, TLS, domain-registration, email, hosting, database, or other
+            infrastructure providers. Browser-extension checks send clicked
+            external URLs to the API configured by the user. The operator must
+            identify the actual providers and any cross-border processing for
+            its deployment before launch.
+          </p>
+        </section>
+
+        <section>
+          <h2>Your choices and requests</h2>
+          <p>
+            You can sign out to end the current web session. This application
+            does not currently provide self-service account or evidence
+            deletion. Contact the operator to ask about access, correction, or
+            deletion requests and applicable retention requirements.
+          </p>
+          <p>
+            Privacy contact:{" "}
+            <strong>[Add a monitored privacy contact address]</strong>
+          </p>
+        </section>
+
+        <section>
+          <h2>Security and policy updates</h2>
+          <p>
+            Access controls protect dashboard records and private ID-card
+            downloads. No online service can guarantee absolute security. The
+            operator must document its safeguards, incident process, effective
+            date, and how material policy changes will be communicated.
+          </p>
+        </section>
+      </LegalDocument>
+    </>
+  );
+}

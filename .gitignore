@@ -1,10 +1,15 @@
 .env
+.env*.local
 .venv/
+.venv*/
 venv/
 __pycache__/
 *.py[cod]
 .pytest_cache/
 .mypy_cache/
+*.tsbuildinfo
+docx_extract/
+.vscode/
 
 frontend/node_modules/
 frontend/.next/
@@ -12,12 +17,17 @@ frontend/out/
 
 data/captures/
 data/private_ids/
+data/discovered/
+data/evidence/
 data/*.log
 data/uvicorn-debug*.log
 mobile/node_modules/
 mobile/.expo/
 mobile/android/
 mobile/*.apk
+mobile/SMTP_HOST=smtp.gmail.com
+client_secret_*.json
+upi-shield-gmail-api.env
 
 *.db
 *.sqlite

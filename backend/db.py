@@ -73,6 +73,7 @@ class AnalystUser(Base):
     employment_type: Mapped[str] = mapped_column(String(60), default="")
     employee_id: Mapped[str] = mapped_column(String(80), default="")
     is_verified: Mapped[bool] = mapped_column(default=False, index=True)
+    mfa_secret_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
     verified_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
@@ -142,6 +143,53 @@ class AnalystSession(Base):
     )
 
 
+class MFAChallenge(Base):
+    __tablename__ = "mfa_challenges"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("analyst_users.id", ondelete="CASCADE"),
+        index=True,
+    )
+    purpose: Mapped[str] = mapped_column(String(16))
+    client_type: Mapped[str] = mapped_column(String(8))
+    encrypted_secret: Mapped[str | None] = mapped_column(Text, nullable=True)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        index=True,
+    )
+    used_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+
+class MFARecoveryCode(Base):
+    __tablename__ = "mfa_recovery_codes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("analyst_users.id", ondelete="CASCADE"),
+        index=True,
+    )
+    code_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    used_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+
+class AuthRateLimitBucket(Base):
+    __tablename__ = "auth_rate_limit_buckets"
+
+    key_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    window_started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        index=True,
+    )
+    hit_count: Mapped[int] = mapped_column(Integer)
+
+
 class ActivityEvent(Base):
     __tablename__ = "activity_events"
 
@@ -170,6 +218,12 @@ class DetectionRecord(Base):
     id: Mapped[int] = mapped_column(
         Integer,
         primary_key=True,
+    )
+
+    owner_id: Mapped[int | None] = mapped_column(
+        ForeignKey("analyst_users.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
     )
 
     url: Mapped[str] = mapped_column(
@@ -332,6 +386,7 @@ async def init_db() -> None:
             Base.metadata.create_all
         )
         await connection.run_sync(_migrate_analyst_user_columns)
+        await connection.run_sync(_migrate_detection_owner_column)
 
 
 def _migrate_analyst_user_columns(connection) -> None:
@@ -359,8 +414,10 @@ def _migrate_analyst_user_columns(connection) -> None:
         "verified_at": "TIMESTAMP WITH TIME ZONE",
         "login_count": "INTEGER NOT NULL DEFAULT 0",
         "last_login_at": "TIMESTAMP WITH TIME ZONE",
+        "mfa_secret_encrypted": "TEXT",
     }
     added_verification_status = "is_verified" not in columns
+    added_mfa_secret = "mfa_secret_encrypted" not in columns
     for name, definition in additions.items():
         if name not in columns:
             connection.exec_driver_sql(
@@ -370,6 +427,9 @@ def _migrate_analyst_user_columns(connection) -> None:
         connection.exec_driver_sql(
             "UPDATE analyst_users SET is_verified = TRUE"
         )
+    if added_mfa_secret:
+        if inspect(connection).has_table("analyst_sessions"):
+            connection.exec_driver_sql("DELETE FROM analyst_sessions")
 
     verification_columns = {
         column["name"]
@@ -382,6 +442,24 @@ def _migrate_analyst_user_columns(connection) -> None:
         )
 
 
+def _migrate_detection_owner_column(connection) -> None:
+    from sqlalchemy import inspect
+
+    columns = {
+        column["name"]
+        for column in inspect(connection).get_columns("detections")
+    }
+    if "owner_id" not in columns:
+        connection.exec_driver_sql(
+            'ALTER TABLE detections ADD COLUMN "owner_id" INTEGER '
+            'REFERENCES analyst_users(id) ON DELETE SET NULL'
+        )
+        connection.exec_driver_sql(
+            "CREATE INDEX IF NOT EXISTS ix_detections_owner_id "
+            "ON detections (owner_id)"
+        )
+
+
 # ============================================================
 # Detection persistence
 # ============================================================
@@ -391,6 +469,7 @@ async def save_detection(
     result: dict,
     screenshot: str,
     dom: str,
+    owner_id: int | None = None,
 ) -> DetectionRecord:
 
     signals = make_json_safe(
@@ -408,6 +487,10 @@ async def save_detection(
                 "components",
                 {},
             ),
+            "provider_references": result.get(
+                "provider_references",
+                [],
+            ),
             "reasons": result.get(
                 "reasons",
                 [],
@@ -419,6 +502,7 @@ async def save_detection(
     )
 
     record = DetectionRecord(
+        owner_id=owner_id,
         url=result["url"],
         brand=result.get("brand"),
         score=float(result["score"]),
@@ -441,6 +525,7 @@ async def save_detection(
 async def get_detections(
     session: AsyncSession,
     verdict: str | None = None,
+    owner_id: int | None = None,
 ) -> list[DetectionRecord]:
 
     query = (
@@ -455,6 +540,9 @@ async def get_detections(
             DetectionRecord.verdict == verdict
         )
 
+    if owner_id is not None:
+        query = query.where(DetectionRecord.owner_id == owner_id)
+
     result = await session.execute(query)
 
     return list(result.scalars())
@@ -463,13 +551,13 @@ async def get_detections(
 async def get_detection_by_id(
     session: AsyncSession,
     detection_id: int,
+    owner_id: int | None = None,
 ) -> DetectionRecord | None:
 
-    result = await session.execute(
-        select(DetectionRecord).where(
-            DetectionRecord.id == detection_id
-        )
-    )
+    query = select(DetectionRecord).where(DetectionRecord.id == detection_id)
+    if owner_id is not None:
+        query = query.where(DetectionRecord.owner_id == owner_id)
+    result = await session.execute(query)
 
     return result.scalar_one_or_none()
 

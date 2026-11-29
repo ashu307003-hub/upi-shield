@@ -1,6 +1,7 @@
 from .behavioral import BehavioralSignals, inspect_dom
 from .visual import official_brand_for_url, phash_match
 from ..intelligence import domain_risk
+from ..provider_catalog import providers_for_domain
 
 
 # ============================================================
@@ -567,6 +568,10 @@ def score(
             "for confident brand attribution"
         )
 
+    for warning in visual.get("analysis_warnings", []):
+        if isinstance(warning, str) and warning:
+            reasons.append(f"Visual analysis incomplete: {warning}")
+
     # ---------------------------------------------------------
     # 12. Final result
     # ---------------------------------------------------------
@@ -593,6 +598,9 @@ def score(
 
         # Explainable model components.
         "components": components,
+
+        # Source-backed provider attribution; this does not change the score.
+        "provider_references": providers_for_domain(url),
 
         # Human-readable reasons.
         "reasons": reasons,

@@ -177,6 +177,15 @@ class PasswordResetCompletion(BaseModel):
     password: str = Field(min_length=12, max_length=128)
 
 
+class MFACompletionRequest(BaseModel):
+    challenge_token: str = Field(min_length=32, max_length=128)
+    code: str = Field(min_length=6, max_length=40)
+
+
+class MFAConfirmationRequest(BaseModel):
+    acknowledgement_token: str = Field(min_length=32, max_length=128)
+
+
 class PageVisitRequest(BaseModel):
     path: str = Field(min_length=1, max_length=200)
 
