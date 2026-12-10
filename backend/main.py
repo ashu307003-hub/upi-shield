@@ -1350,6 +1350,19 @@ async def _count_events(
     return int(result.scalar_one())
 
 
+def _page_view_counts_query(since: datetime):
+    page_path = ActivityEvent.event_metadata["path"].as_string().label("path")
+    return (
+        select(page_path, func.count(ActivityEvent.id))
+        .where(
+            ActivityEvent.event_type == "page_view",
+            ActivityEvent.created_at >= since,
+        )
+        .group_by("path")
+        .order_by(func.count(ActivityEvent.id).desc())
+    )
+
+
 @app.get("/admin/overview")
 async def admin_overview(request: Request) -> dict:
     await require_admin(request)
@@ -1414,16 +1427,7 @@ async def admin_overview(request: Request) -> dict:
             for event_type, count in feature_events.all()
         ]
         visits_by_page = await session.execute(
-            select(
-                ActivityEvent.event_metadata["path"].as_string(),
-                func.count(ActivityEvent.id),
-            )
-            .where(
-                ActivityEvent.event_type == "page_view",
-                ActivityEvent.created_at >= activity_since,
-            )
-            .group_by(ActivityEvent.event_metadata["path"].as_string())
-            .order_by(func.count(ActivityEvent.id).desc())
+            _page_view_counts_query(activity_since)
         )
         page_counts = [
             {"path": path, "views": count}
