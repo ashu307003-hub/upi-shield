@@ -22,6 +22,11 @@ class Settings(BaseSettings):
     gmail_client_id: str = ""
     gmail_client_secret: str = ""
     gmail_refresh_token: str = ""
+    screenshot_storage: Literal["local", "google_drive"] = "local"
+    google_drive_client_id: str = Field(default="", repr=False)
+    google_drive_client_secret: str = Field(default="", repr=False)
+    google_drive_refresh_token: str = Field(default="", repr=False)
+    google_drive_folder_id: str = Field(default="", repr=False)
     report_from_email: str = "alerts@example.com"
     admin_api_key: str = ""
     admin_emails: str = ""

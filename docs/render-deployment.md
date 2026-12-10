@@ -57,6 +57,38 @@ https://<api-service>.onrender.com/health
 Confirm `database` and `postgres` are healthy. Then open `/docs` and verify the
 password reset routes are present.
 
+## Persisting screenshots in Google Drive
+
+Render's local filesystem is temporary, so screenshots stored under
+`data/captures` can disappear after a deployment or restart. To keep new
+screenshots, UPI Shield can store them in a private Google Drive folder and
+stream them through authenticated API routes. Old screenshots whose local files
+have already disappeared cannot be recovered from their database records alone.
+
+1. In Google Cloud Console, choose or create a project and enable the Google
+   Drive API.
+2. Configure the OAuth consent screen and add `upishield03@gmail.com` as a test
+   user if the app is in Testing mode.
+3. Create a Web application OAuth client and add
+   `http://127.0.0.1:8765/callback` as an authorized redirect URI. Download its
+   client JSON file.
+4. From the repository root, run `python scripts\google_drive_oauth_setup.py`.
+   Sign in as `upishield03@gmail.com` when Google opens. The helper verifies the
+   account, creates a private `UPI Shield Screenshots` folder, and saves the
+   settings to `~/upi-shield-google-drive.env`.
+5. Copy the values from that local file into the `upi-shield-api` Render
+   environment. Set `SCREENSHOT_STORAGE=google_drive` and add
+   `GOOGLE_DRIVE_CLIENT_ID`, `GOOGLE_DRIVE_CLIENT_SECRET`,
+   `GOOGLE_DRIVE_REFRESH_TOKEN`, and `GOOGLE_DRIVE_FOLDER_ID`. Redeploy the API
+   after saving the environment.
+
+The local env file contains secrets. Do not commit or send it; remove it after
+the Render values are configured. The Drive files remain private: the website
+does not receive public Drive links, and the API checks the signed-in user's
+access before returning an image. OAuth apps left in Testing mode may issue
+refresh tokens that expire after seven days; publish the consent configuration
+as appropriate for ongoing use.
+
 ## 4. Configure and verify the dashboard
 
 After Render creates both web services, copy the dashboard's public HTTPS

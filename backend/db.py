@@ -250,6 +250,11 @@ class DetectionRecord(Base):
         String(2048),
     )
 
+    screenshot_drive_id: Mapped[str | None] = mapped_column(
+        String(256),
+        nullable=True,
+    )
+
     dom: Mapped[str] = mapped_column(
         String(2048),
     )
@@ -387,6 +392,7 @@ async def init_db() -> None:
         )
         await connection.run_sync(_migrate_analyst_user_columns)
         await connection.run_sync(_migrate_detection_owner_column)
+        await connection.run_sync(_migrate_detection_storage_columns)
 
 
 def _migrate_analyst_user_columns(connection) -> None:
@@ -460,6 +466,19 @@ def _migrate_detection_owner_column(connection) -> None:
         )
 
 
+def _migrate_detection_storage_columns(connection) -> None:
+    from sqlalchemy import inspect
+
+    columns = {
+        column["name"]
+        for column in inspect(connection).get_columns("detections")
+    }
+    if "screenshot_drive_id" not in columns:
+        connection.exec_driver_sql(
+            'ALTER TABLE detections ADD COLUMN "screenshot_drive_id" VARCHAR(256)'
+        )
+
+
 # ============================================================
 # Detection persistence
 # ============================================================
@@ -470,6 +489,7 @@ async def save_detection(
     screenshot: str,
     dom: str,
     owner_id: int | None = None,
+    screenshot_drive_id: str | None = None,
 ) -> DetectionRecord:
 
     signals = make_json_safe(
@@ -508,6 +528,7 @@ async def save_detection(
         score=float(result["score"]),
         verdict=result["verdict"],
         screenshot=screenshot,
+        screenshot_drive_id=screenshot_drive_id,
         dom=dom,
         signals=signals,
         evidence=evidence,

@@ -51,6 +51,14 @@ export default function PrivacyPolicy() {
             files are intended to be available only to their signed-in owner.
           </p>
           <p>
+            When Google Drive screenshot storage is enabled, screenshots are
+            processed by Google and kept in a private folder in the configured
+            Drive account, subject to that account's storage settings. They are
+            not shared as public links; the API checks the signed-in user's
+            access before returning a screenshot. Local screenshot storage may
+            be temporary and can be cleared by a service restart or deployment.
+          </p>
+          <p>
             Website checks can contact the submitted site and use configured
             DNS, TLS, domain-registration, email, hosting, database, or other
             infrastructure providers. Browser-extension checks send clicked

@@ -30,14 +30,18 @@ def create_pkce_pair() -> tuple[str, str]:
 
 
 def build_authorization_url(
-    client_id: str, state: str, code_challenge: str
+    client_id: str,
+    state: str,
+    code_challenge: str,
+    scope: str = GMAIL_SEND_SCOPE,
+    login_hint: str = "",
 ) -> str:
     query = urllib.parse.urlencode(
         {
             "client_id": client_id,
             "redirect_uri": REDIRECT_URI,
             "response_type": "code",
-            "scope": GMAIL_SEND_SCOPE,
+            "scope": scope,
             "access_type": "offline",
             "prompt": "consent",
             "include_granted_scopes": "true",
@@ -46,6 +50,8 @@ def build_authorization_url(
             "code_challenge_method": "S256",
         }
     )
+    if login_hint:
+        query = f"{query}&{urllib.parse.urlencode({'login_hint': login_hint})}"
     return f"{AUTHORIZATION_URL}?{query}"
 
 
@@ -120,10 +126,20 @@ class OAuthCallbackHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
-def get_authorization_code(client_id: str) -> tuple[str, str]:
+def get_authorization_code(
+    client_id: str,
+    scope: str = GMAIL_SEND_SCOPE,
+    login_hint: str = "",
+) -> tuple[str, str]:
     state = secrets.token_urlsafe(32)
     verifier, challenge = create_pkce_pair()
-    authorization_url = build_authorization_url(client_id, state, challenge)
+    authorization_url = build_authorization_url(
+        client_id,
+        state,
+        challenge,
+        scope=scope,
+        login_hint=login_hint,
+    )
 
     with OAuthCallbackServer(("127.0.0.1", 8765), OAuthCallbackHandler) as server:
         server.expected_state = state

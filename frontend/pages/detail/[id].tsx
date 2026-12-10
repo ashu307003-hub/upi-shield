@@ -8,6 +8,7 @@ import {
 import { detectionsApi } from "../../lib/api/detections";
 import { graphApi } from "../../lib/api/graph";
 import { ApiError, apiUrl } from "../../lib/api/client";
+import { ScreenshotPreview } from "../../components/ScreenshotPreview";
 
 type Detection = {
   id: number;
@@ -638,9 +639,8 @@ export default function Detail() {
 
               {shot ? (
                 <div className="screenshot-frame">
-                  <img
-                    src={apiUrl(`/artifacts/${encodeURIComponent(shot)}`)}
-                    crossOrigin="use-credentials"
+                  <ScreenshotPreview
+                    path={`/detections/${d?.id}/screenshot`}
                     alt="Website screenshot from this check"
                   />
                 </div>

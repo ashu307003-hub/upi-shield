@@ -36,6 +36,7 @@ from backend.db import (
     MFARecoveryCode,
     PasswordResetToken,
     _migrate_detection_owner_column,
+    _migrate_detection_storage_columns,
     _migrate_analyst_user_columns,
     close_connections,
     save_detection,
@@ -188,6 +189,30 @@ class DatabaseMigrationTests(unittest.TestCase):
 
         engine.dispose()
         self.assertIsNone(owner_id)
+
+    def test_legacy_detection_rows_gain_optional_drive_file_id(self):
+        engine = create_engine("sqlite://")
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "CREATE TABLE detections ("
+                    "id INTEGER PRIMARY KEY, screenshot VARCHAR(2048))"
+                )
+            )
+            connection.execute(
+                text(
+                    "INSERT INTO detections (id, screenshot) "
+                    "VALUES (1, 'data/captures/legacy.png')"
+                )
+            )
+
+            _migrate_detection_storage_columns(connection)
+            drive_id = connection.execute(
+                text("SELECT screenshot_drive_id FROM detections WHERE id = 1")
+            ).scalar_one()
+
+        engine.dispose()
+        self.assertIsNone(drive_id)
 
 
 class PasswordResetServiceTests(unittest.TestCase):
@@ -456,6 +481,7 @@ class DetectionOwnershipTests(unittest.TestCase):
                             score=0.9,
                             verdict="phishing",
                             screenshot="data/captures/one.png",
+                            screenshot_drive_id="drive_file_one",
                             dom="data/captures/one.html",
                         ),
                         DetectionRecord(
@@ -560,6 +586,43 @@ class DetectionOwnershipTests(unittest.TestCase):
         self.assertEqual(other_response.status_code, 404)
         self.assertEqual(legacy_response.status_code, 404)
 
+    def test_screenshot_endpoint_proxies_private_drive_image_for_owner(self):
+        analyst = SimpleNamespace(id=11, email="one@example.com")
+        with (
+            patch("backend.main.session_factory", self.session_factory),
+            patch(
+                "backend.main.get_settings",
+                return_value=SimpleNamespace(
+                    admin_api_key="",
+                    admin_emails="admin@example.com",
+                ),
+            ),
+            patch(
+                "backend.main.get_current_user",
+                new_callable=AsyncMock,
+                return_value=analyst,
+            ),
+            patch(
+                "backend.main.download_screenshot",
+                new_callable=AsyncMock,
+                return_value=b"\x89PNG-image",
+            ) as download,
+        ):
+            own_response = self.client.get(
+                "/detections/1/screenshot",
+                cookies={"upi_shield_session": "analyst-session"},
+            )
+            other_response = self.client.get(
+                "/detections/2/screenshot",
+                cookies={"upi_shield_session": "analyst-session"},
+            )
+
+        self.assertEqual(own_response.status_code, 200)
+        self.assertEqual(own_response.content, b"\x89PNG-image")
+        self.assertEqual(own_response.headers["content-type"], "image/png")
+        self.assertEqual(other_response.status_code, 404)
+        download.assert_awaited_once_with("drive_file_one")
+
     def test_new_detection_persists_owner_association(self):
         async def run_test():
             async with self.session_factory() as session:
@@ -573,8 +636,10 @@ class DetectionOwnershipTests(unittest.TestCase):
                     "data/captures/created.png",
                     "data/captures/created.html",
                     owner_id=11,
+                    screenshot_drive_id="drive_file_created",
                 )
                 self.assertEqual(record.owner_id, 11)
+                self.assertEqual(record.screenshot_drive_id, "drive_file_created")
 
         asyncio.run(run_test())
 

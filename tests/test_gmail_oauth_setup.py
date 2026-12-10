@@ -13,6 +13,7 @@ from scripts.gmail_oauth_setup import (
     read_web_client,
     write_credentials_file,
 )
+from scripts.google_drive_oauth_setup import DRIVE_SCOPE, EXPECTED_EMAIL
 
 
 class GmailOAuthSetupTests(unittest.TestCase):
@@ -32,6 +33,19 @@ class GmailOAuthSetupTests(unittest.TestCase):
         self.assertEqual(query["access_type"], ["offline"])
         self.assertEqual(query["state"], ["state-value"])
         self.assertNotIn("client_secret", query)
+
+    def test_authorization_url_supports_drive_scope_and_account_hint(self):
+        url = build_authorization_url(
+            "client-id",
+            "state-value",
+            "challenge-value",
+            scope=DRIVE_SCOPE,
+            login_hint=EXPECTED_EMAIL,
+        )
+        query = parse_qs(urlsplit(url).query)
+
+        self.assertEqual(query["scope"], [DRIVE_SCOPE])
+        self.assertEqual(query["login_hint"], [EXPECTED_EMAIL])
 
     def test_read_web_client_requires_local_redirect_uri(self):
         client_data = {

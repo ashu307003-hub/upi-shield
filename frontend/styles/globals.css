@@ -3219,6 +3219,21 @@ select {
   object-position: top center;
 }
 
+.screenshot-preview-unavailable {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 130px;
+  color: #607066;
+  background: #edf3ee;
+  font-size: 12px;
+}
+
+.screenshot-frame .screenshot-preview-unavailable {
+  min-height: 260px;
+}
+
 .admin-evidence-info {
   display: grid;
   justify-items: start;

@@ -5,6 +5,7 @@ import hmac
 from io import BytesIO
 import json
 import logging
+import mimetypes
 import secrets
 import smtplib
 from typing import Literal
@@ -60,6 +61,12 @@ from .auth import (
 from .config import allowed_target, get_settings
 from .crawler.capture import capture, close_capture_browser
 from .crawler.app_inspector import inspect_apk
+from .drive_storage import (
+    DriveFileNotFoundError,
+    DriveStorageError,
+    download_screenshot,
+    upload_screenshot,
+)
 
 from .db import (
     ActivityEvent,
@@ -359,6 +366,32 @@ def response_from_record(record) -> DetectionResponse:
         screenshot=record.screenshot,
         dom=record.dom,
         created_at=record.created_at,
+    )
+
+
+async def _save_detection_with_storage(
+    session: AsyncSession,
+    result: dict,
+    screenshot: str,
+    dom: str,
+    owner_id: int | None = None,
+) -> DetectionRecord:
+    try:
+        screenshot_drive_id = await upload_screenshot(screenshot)
+    except DriveStorageError as error:
+        logger.exception("Could not persist screenshot in configured storage.")
+        raise HTTPException(
+            status_code=503,
+            detail="Screenshot storage is unavailable; this check was not saved.",
+        ) from error
+
+    return await save_detection(
+        session,
+        result,
+        screenshot,
+        dom,
+        owner_id=owner_id,
+        screenshot_drive_id=screenshot_drive_id,
     )
 
 
@@ -1561,7 +1594,7 @@ async def admin_activity(
                     else None
                 ),
                 "screenshot_url": (
-                    f"/artifacts/{Path(detection.screenshot).name}"
+                    f"/detections/{detection.id}/screenshot"
                 ),
                 "evidence": detection.evidence or {},
             }
@@ -1934,7 +1967,7 @@ async def create_detection(
     )
 
     async with session_factory() as session:
-        record = await save_detection(
+        record = await _save_detection_with_storage(
             session,
             detection,
             str(screenshot_path),
@@ -2051,7 +2084,7 @@ async def run_capture(
     # --------------------------------------------------------
 
     async with session_factory() as session:
-        record = await save_detection(
+        record = await _save_detection_with_storage(
             session,
             detection,
             capture_result["screenshot"],
@@ -2259,7 +2292,7 @@ async def analyze_uploaded_screenshot(
     )
 
     async with session_factory() as session:
-        record = await save_detection(
+        record = await _save_detection_with_storage(
             session,
             detection,
             str(screenshot_path),
@@ -2731,6 +2764,59 @@ async def get_detection(
         )
 
     return response_from_record(record)
+
+
+@app.get("/detections/{detection_id}/screenshot")
+async def detection_screenshot(
+    detection_id: int,
+    access: AnalystUser | None = Depends(require_api_key),
+) -> Response:
+    owner_id = _detection_owner_filter(access)
+    async with session_factory() as session:
+        record = await get_detection_by_id(
+            session,
+            detection_id,
+            owner_id=owner_id,
+        )
+
+    if record is None:
+        raise HTTPException(status_code=404, detail="Detection not found")
+
+    media_type = mimetypes.guess_type(record.screenshot)[0] or "application/octet-stream"
+    headers = {
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+    }
+
+    if record.screenshot_drive_id:
+        try:
+            image = await download_screenshot(record.screenshot_drive_id)
+        except DriveFileNotFoundError as error:
+            raise HTTPException(
+                status_code=404,
+                detail="Screenshot is no longer available.",
+            ) from error
+        except DriveStorageError as error:
+            logger.exception("Could not retrieve screenshot from Google Drive.")
+            raise HTTPException(
+                status_code=503,
+                detail="Screenshot storage is temporarily unavailable.",
+            ) from error
+        return Response(image, media_type=media_type, headers=headers)
+
+    screenshot_path = Path(record.screenshot).resolve()
+    captures_directory = Path("data/captures").resolve()
+    if (
+        not screenshot_path.is_relative_to(captures_directory)
+        or not screenshot_path.is_file()
+    ):
+        raise HTTPException(status_code=404, detail="Screenshot is unavailable.")
+
+    return FileResponse(
+        screenshot_path,
+        media_type=media_type,
+        headers=headers,
+    )
 
 
 @app.get("/detections/{detection_id}/report")

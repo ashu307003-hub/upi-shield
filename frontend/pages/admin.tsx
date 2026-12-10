@@ -6,6 +6,7 @@ import { adminApi } from "../lib/api/admin";
 import { apiUrl } from "../lib/api/client";
 import { verdictLabel } from "../lib/presentation";
 import { SkeletonTable } from "../components/SkeletonTable";
+import { ScreenshotPreview } from "../components/ScreenshotPreview";
 
 type AdminUser = {
   id: number;
@@ -288,9 +289,8 @@ export default function Admin() {
                       target="_blank"
                       rel="noreferrer"
                     >
-                      <img
-                        src={apiUrl(detection.screenshot_url)}
-                        crossOrigin="use-credentials"
+                      <ScreenshotPreview
+                        path={detection.screenshot_url}
                         alt={`Website screenshot for ${detection.url}`}
                       />
                     </a>
