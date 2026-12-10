@@ -92,6 +92,10 @@ class GmailApiEmailDeliveryTests(unittest.TestCase):
     def test_reports_oauth_http_status_without_exposing_credentials(self):
         response = httpx.Response(
             401,
+            json={
+                "error": "invalid_grant",
+                "error_description": self.settings.gmail_client_secret,
+            },
             request=httpx.Request("POST", "https://oauth2.googleapis.com/token"),
         )
         with (
@@ -107,7 +111,7 @@ class GmailApiEmailDeliveryTests(unittest.TestCase):
         ):
             with self.assertRaisesRegex(
                 RuntimeError,
-                "Google OAuth token request returned HTTP 401",
+                "Google OAuth token request returned HTTP 401 \\(invalid_grant\\)",
             ) as error:
                 _send_email("recipient@example.com", "Subject", "Body")
 

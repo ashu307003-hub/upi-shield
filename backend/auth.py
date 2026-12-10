@@ -395,11 +395,28 @@ def _send_email(to_email: str, subject: str, body: str) -> None:
                 if isinstance(error, httpx.HTTPStatusError)
                 else None
             )
+            oauth_error_code = None
+            if isinstance(error, httpx.HTTPStatusError):
+                try:
+                    error_payload = error.response.json()
+                except ValueError:
+                    error_payload = None
+                if isinstance(error_payload, dict):
+                    candidate = error_payload.get("error")
+                    if (
+                        isinstance(candidate, str)
+                        and len(candidate) <= 64
+                        and candidate.isascii()
+                        and candidate.replace("_", "").isalnum()
+                    ):
+                        oauth_error_code = candidate
             detail = (
                 f"Google OAuth token request returned HTTP {status_code}"
                 if status_code is not None
                 else "Google OAuth token request failed"
             )
+            if oauth_error_code is not None:
+                detail = f"{detail} ({oauth_error_code})"
             raise RuntimeError(detail) from error
 
         try:
