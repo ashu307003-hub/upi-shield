@@ -15,7 +15,6 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import (
-    BackgroundTasks,
     Depends,
     FastAPI,
     File,
@@ -47,7 +46,7 @@ from .auth import (
     consume_auth_rate_limit,
     create_analyst,
     create_session,
-    find_analyst_by_email,
+    find_analyst_by_identifier,
     find_analyst_by_session,
     issue_password_reset_token,
     issue_verification_token,
@@ -90,7 +89,7 @@ from .graph.builder import (
 from .graph.cluster import cluster_graph
 from .intelligence import analyze_domain, domain_risk
 from .models import (
-    AuthCredentials,
+    LoginCredentials,
     BrowserCheckRequest,
     CaptureRequest,
     DetectionRequest,
@@ -640,8 +639,6 @@ async def parse_registration_request(
     except (json.JSONDecodeError, UnicodeDecodeError) as error:
         raise HTTPException(status_code=400, detail="Invalid request body") from error
 
-    if credentials.account_type == "student" and student_id_card is None:
-        raise HTTPException(status_code=422, detail="Upload your student ID card")
     if credentials.account_type == "professional" and student_id_card is not None:
         raise HTTPException(
             status_code=422,
@@ -742,9 +739,7 @@ async def save_student_id_card(upload: StarletteUploadFile) -> str:
     return filename
 
 
-@app.post("/auth/register", status_code=202)
-async def register(request: Request) -> Response:
-    require_frontend_origin(request)
+async def _register_account(request: Request) -> Response:
     credentials, student_id_card = await parse_registration_request(request)
     await enforce_auth_rate_limit(
         request,
@@ -839,6 +834,17 @@ async def register(request: Request) -> Response:
     return response
 
 
+@app.post("/auth/register", status_code=202)
+async def register(request: Request) -> Response:
+    require_frontend_origin(request)
+    return await _register_account(request)
+
+
+@app.post("/mobile/auth/register", status_code=202)
+async def mobile_register(request: Request) -> Response:
+    return await _register_account(request)
+
+
 @app.post("/auth/verify")
 async def verify_email(
     credentials: EmailTokenRequest,
@@ -868,71 +874,95 @@ async def send_password_reset_email(
     token: str,
     reset_link_message: str,
 ) -> None:
-    try:
-        await send_email(
-            email,
-            "Reset your UPI Shield password",
-            (
-                f"Hello {full_name},\n\n"
-                f"{reset_link_message}"
-                "Android app reset code:\n"
-                f"{token}\n\n"
-                "This code and any reset link expire in 30 minutes and can only "
-                "be used once. If you did not request a password reset, you can "
-                "ignore this message."
-            ),
+    await send_email(
+        email,
+        "Reset your UPI Shield password",
+        (
+            f"Hello {full_name},\n\n"
+            f"{reset_link_message}"
+            "Android app reset code:\n"
+            f"{token}\n\n"
+            "This code and any reset link expire in 30 minutes and can only "
+            "be used once. If you did not request a password reset, you can "
+            "ignore this message."
         )
-    except (OSError, RuntimeError, smtplib.SMTPException):
-        logger.exception("Password reset email delivery failed")
+    )
 
 
 @app.post("/auth/forgot-password", status_code=202)
 async def forgot_password(
     credentials: PasswordResetRequest,
-    background_tasks: BackgroundTasks,
     request: Request,
 ) -> dict:
     await enforce_auth_rate_limit(
         request,
         "password-reset-request",
         limit=3,
-        account=credentials.email,
+        account=credentials.identifier,
     )
-    user = await find_analyst_by_email(credentials.email)
-    if user is not None and user.is_verified:
-        token = await issue_password_reset_token(
-            user,
-            minimum_interval_seconds=60,
+    try:
+        user = await find_analyst_by_identifier(credentials.identifier)
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    if user is None:
+        raise HTTPException(
+            status_code=404,
+            detail="No account is registered with that email or mobile number.",
         )
-        if token is not None:
-            if not FRONTEND_ORIGINS:
-                logger.warning(
-                    "Password reset email will contain an Android code only: "
-                    "FRONTEND_ORIGINS is empty"
-                )
-                reset_link_message = (
-                    "Use the code below in the Android app to choose a new password.\n\n"
-                )
-            else:
-                reset_link = (
-                    f"{FRONTEND_ORIGINS[0]}/reset-password?token={quote(token)}"
-                )
-                reset_link_message = (
-                    "Use this link to choose a new password:\n"
-                    f"{reset_link}\n\n"
-                )
-            background_tasks.add_task(
-                send_password_reset_email,
-                user.email,
-                user.full_name,
-                token,
-                reset_link_message,
+    if not user.is_verified:
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "This account exists, but its email is not confirmed. "
+                "Confirm the email before resetting the password."
             )
+        )
+    token = await issue_password_reset_token(
+        user,
+        minimum_interval_seconds=60,
+    )
+    if token is None:
+        raise HTTPException(
+            status_code=429,
+            detail="Please wait one minute before requesting another reset email.",
+        )
+    if not FRONTEND_ORIGINS:
+        logger.warning(
+            "Password reset email will contain an Android code only: "
+            "FRONTEND_ORIGINS is empty"
+        )
+        reset_link_message = (
+            "Use the code below in the Android app to choose a new password.\n\n"
+        )
+    else:
+        reset_link = (
+            f"{FRONTEND_ORIGINS[0]}/reset-password?token={quote(token)}"
+        )
+        reset_link_message = (
+            "Use this link to choose a new password:\n"
+            f"{reset_link}\n\n"
+        )
+    try:
+        await send_password_reset_email(
+            user.email,
+            user.full_name,
+            token,
+            reset_link_message,
+        )
+    except (OSError, RuntimeError, smtplib.SMTPException) as error:
+        logger.exception("Password reset email delivery failed")
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "The account was found, but its reset email could not be sent. "
+                "Please try again later."
+            ),
+        ) from error
 
     return {
         "message": (
-            "If an account exists for that email, a password reset link will "
-            "be sent. You can request another link after one minute."
+            "Reset instructions were accepted by the mail provider for the "
+            "email address linked to this account. Check your inbox and spam folder."
         )
     }
 
@@ -958,8 +988,8 @@ async def reset_password(
     }
 
 
-async def _send_confirmation_email_if_needed(email: str) -> None:
-    user = await find_analyst_by_email(email)
+async def _send_confirmation_email_if_needed(identifier: str) -> None:
+    user = await find_analyst_by_identifier(identifier)
     if user is None or user.is_verified:
         return
 
@@ -1019,7 +1049,7 @@ async def resend_verification(
 
 @app.post("/auth/login")
 async def login(
-    credentials: AuthCredentials,
+    credentials: LoginCredentials,
     request: Request,
 ) -> Response:
     require_frontend_origin(request)
@@ -1028,26 +1058,24 @@ async def login(
         "login",
         limit=5,
         window_seconds=300,
-        account=credentials.email,
+        account=credentials.identifier,
     )
     try:
         user = await authenticate_analyst(
-            credentials.email,
+            credentials.identifier,
             credentials.password,
         )
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
     except PermissionError as error:
-        await _send_confirmation_email_if_needed(credentials.email)
+        await _send_confirmation_email_if_needed(credentials.identifier)
         raise HTTPException(status_code=403, detail=str(error)) from error
     if user is None:
         await save_activity_event("login_failed")
-        raise HTTPException(status_code=401, detail="Invalid email or password")
-    if credentials.account_type != getattr(user, "account_type", "professional"):
-        await save_activity_event("login_failed", user_id=user.id)
         raise HTTPException(
             status_code=401,
-            detail="Invalid account type, email, or password",
+            detail="Invalid email or mobile number, or password",
         )
-
     try:
         return await begin_mfa_challenge(user, "web")
     except RuntimeError as error:
@@ -1059,7 +1087,7 @@ async def login(
 
 @app.post("/mobile/auth/login")
 async def mobile_login(
-    credentials: AuthCredentials,
+    credentials: LoginCredentials,
     request: Request,
 ) -> dict:
     await enforce_auth_rate_limit(
@@ -1067,26 +1095,24 @@ async def mobile_login(
         "login",
         limit=5,
         window_seconds=300,
-        account=credentials.email,
+        account=credentials.identifier,
     )
     try:
         user = await authenticate_analyst(
-            credentials.email,
+            credentials.identifier,
             credentials.password,
         )
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
     except PermissionError as error:
-        await _send_confirmation_email_if_needed(credentials.email)
+        await _send_confirmation_email_if_needed(credentials.identifier)
         raise HTTPException(status_code=403, detail=str(error)) from error
     if user is None:
         await save_activity_event("login_failed")
-        raise HTTPException(status_code=401, detail="Invalid email or password")
-    if credentials.account_type != getattr(user, "account_type", "professional"):
-        await save_activity_event("login_failed", user_id=user.id)
         raise HTTPException(
             status_code=401,
-            detail="Invalid account type, email, or password",
+            detail="Invalid email or mobile number, or password",
         )
-
     try:
         return await begin_mfa_challenge(user, "mobile")
     except RuntimeError as error:

@@ -15,6 +15,7 @@ import pyotp
 from backend.auth import (
     _decrypt_mfa_secret,
     _recovery_code_hash,
+    authenticate_analyst,
     begin_mfa_challenge,
     complete_mfa_challenge,
     confirm_mfa_enrollment,
@@ -40,7 +41,12 @@ from backend.db import (
     save_detection,
 )
 from backend.main import app, client_ip_address
-from backend.models import AuthCredentials, PasswordResetCompletion
+from backend.models import (
+    AuthCredentials,
+    LoginCredentials,
+    PasswordResetCompletion,
+    PasswordResetRequest,
+)
 from starlette.requests import Request
 
 
@@ -73,6 +79,16 @@ class PasswordTests(unittest.TestCase):
                 token="t" * 40,
                 password="too-short",
             )
+
+    def test_login_and_reset_identifiers_normalize_email_or_mobile(self):
+        login = LoginCredentials(
+            identifier=" +91 (98765) 43210 ",
+            password="a-strong-password",
+        )
+        reset = PasswordResetRequest(email=" Analyst@Example.com ")
+
+        self.assertEqual(login.identifier, "+919876543210")
+        self.assertEqual(reset.identifier, "analyst@example.com")
 
 
 class DatabaseMigrationTests(unittest.TestCase):
@@ -200,6 +216,48 @@ class PasswordResetServiceTests(unittest.TestCase):
 
     def tearDown(self):
         asyncio.run(self.engine.dispose())
+
+    def test_authentication_supports_mobile_number_and_rejects_ambiguous_numbers(self):
+        async def run_test():
+            mobile_number = "+919876543210"
+            async with self.session_factory() as session:
+                session.add(
+                    AnalystUser(
+                        email="mobile@example.com",
+                        mobile_number=mobile_number,
+                        password_hash=hash_password("a-strong-password"),
+                        is_verified=True,
+                    )
+                )
+                await session.commit()
+
+            with patch("backend.auth.session_factory", self.session_factory):
+                user = await authenticate_analyst(
+                    mobile_number,
+                    "a-strong-password",
+                )
+
+            self.assertEqual(user.email, "mobile@example.com")
+
+            async with self.session_factory() as session:
+                session.add(
+                    AnalystUser(
+                        email="second@example.com",
+                        mobile_number=mobile_number,
+                        password_hash=hash_password("another-strong-password"),
+                        is_verified=True,
+                    )
+                )
+                await session.commit()
+
+            with patch("backend.auth.session_factory", self.session_factory):
+                with self.assertRaisesRegex(ValueError, "multiple accounts"):
+                    await authenticate_analyst(
+                        mobile_number,
+                        "a-strong-password",
+                    )
+
+        asyncio.run(run_test())
 
     def test_reset_token_is_hashed_expiring_and_rate_limited(self):
         async def run_test():
@@ -775,7 +833,11 @@ class AuthenticationRouteTests(unittest.TestCase):
             full_name="Analyst One",
         )
         with (
-            patch("backend.main.create_analyst", new_callable=AsyncMock, return_value=user),
+            patch(
+                "backend.main.create_analyst",
+                new_callable=AsyncMock,
+                return_value=user,
+            ) as create_user,
             patch("backend.main.issue_verification_token", new_callable=AsyncMock, return_value="verification-token"),
             patch("backend.main.send_email", new_callable=AsyncMock) as send_email,
             patch(
@@ -792,18 +854,14 @@ class AuthenticationRouteTests(unittest.TestCase):
                     "mobile_number": "+919876543210",
                     "email": "analyst@example.com",
                     "password": "a-strong-password",
-                    "account_type": "professional",
-                    "employer": "Example Corp",
-                    "department": "Security",
-                    "job_title": "Analyst",
-                    "employment_type": "Full-time",
-                    "employee_id": "EMP-7",
                 },
             )
 
         self.assertEqual(response.status_code, 202)
         self.assertEqual(response.json()["email"], user.email)
         self.assertIn("confirmation link", response.json()["message"])
+        self.assertEqual(create_user.await_args.kwargs["account_type"], "professional")
+        self.assertIsNone(create_user.await_args.kwargs["employer"])
         send_email.assert_awaited_once()
         create_session.assert_not_awaited()
 
@@ -819,25 +877,71 @@ class AuthenticationRouteTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 422)
 
-    def test_student_registration_requires_an_id_card_upload(self):
-        response = self.client.post(
-            "/auth/register",
-            headers={"Origin": "http://localhost:3000"},
-            json={
-                "full_name": "Student One",
-                "mobile_number": "+919876543210",
-                "email": "student@example.com",
-                "password": "a-strong-password",
-                "account_type": "student",
-                "academic_session": "2026-2027",
-                "institution": "Example University",
-                "department": "Computer Science",
-                "course": "BSc",
-                "study_year": "2nd year",
-            },
+    def test_mobile_registration_accepts_basic_account_details_without_origin(self):
+        user = SimpleNamespace(
+            id=9,
+            email="mobile@example.com",
+            full_name="Mobile Analyst",
         )
-        self.assertEqual(response.status_code, 422)
-        self.assertEqual(response.json()["detail"], "Upload your student ID card")
+        with (
+            patch(
+                "backend.main.create_analyst",
+                new_callable=AsyncMock,
+                return_value=user,
+            ) as create_user,
+            patch(
+                "backend.main.issue_verification_token",
+                new_callable=AsyncMock,
+                return_value="verification-token",
+            ),
+            patch("backend.main.send_email", new_callable=AsyncMock),
+        ):
+            response = self.client.post(
+                "/mobile/auth/register",
+                json={
+                    "full_name": "Mobile Analyst",
+                    "mobile_number": "+919876543210",
+                    "email": "mobile@example.com",
+                    "password": "a-strong-password",
+                },
+            )
+
+        self.assertEqual(response.status_code, 202)
+        self.assertEqual(create_user.await_args.kwargs["account_type"], "professional")
+        self.assertIsNone(create_user.await_args.kwargs["institution"])
+
+    def test_student_registration_does_not_require_profile_details_or_id_card(self):
+        user = SimpleNamespace(
+            id=10,
+            email="student@example.com",
+            full_name="Student One",
+        )
+        with (
+            patch(
+                "backend.main.create_analyst",
+                new_callable=AsyncMock,
+                return_value=user,
+            ),
+            patch(
+                "backend.main.issue_verification_token",
+                new_callable=AsyncMock,
+                return_value="verification-token",
+            ),
+            patch("backend.main.send_email", new_callable=AsyncMock),
+        ):
+            response = self.client.post(
+                "/auth/register",
+                headers={"Origin": "http://localhost:3000"},
+                json={
+                    "full_name": "Student One",
+                    "mobile_number": "+919876543210",
+                    "email": "student@example.com",
+                    "password": "a-strong-password",
+                    "account_type": "student",
+                },
+            )
+
+        self.assertEqual(response.status_code, 202)
 
     def test_student_registration_stores_the_uploaded_card_privately(self):
         user = SimpleNamespace(
@@ -984,15 +1088,14 @@ class AuthenticationRouteTests(unittest.TestCase):
                 "backend.main.authenticate_analyst",
                 new_callable=AsyncMock,
                 return_value=user,
-            ),
+            ) as authenticate,
             patch("backend.main.save_activity_event", new_callable=AsyncMock),
         ):
             response = self.client.post(
                 "/mobile/auth/login",
                 json={
-                    "email": "mobile@example.com",
+                    "identifier": "+91 (98765) 43210",
                     "password": "a-strong-password",
-                    "account_type": "professional",
                 },
             )
 
@@ -1001,6 +1104,10 @@ class AuthenticationRouteTests(unittest.TestCase):
         self.assertEqual(response.json()["challenge_token"], "c" * 54)
         self.assertNotIn("session_token", response.json())
         self.assertNotIn("upi_shield_session", response.cookies)
+        authenticate.assert_awaited_once_with(
+            "+919876543210",
+            "a-strong-password",
+        )
 
     def test_mobile_enrollment_displays_recovery_codes_before_session(self):
         user = SimpleNamespace(
@@ -1231,35 +1338,54 @@ class AuthenticationRouteTests(unittest.TestCase):
             )
 
         self.assertEqual(response.status_code, 401)
-        self.assertEqual(response.json()["detail"], "Invalid email or password")
+        self.assertEqual(
+            response.json()["detail"],
+            "Invalid email or mobile number, or password",
+        )
 
-    def test_login_rejects_a_mismatched_account_type(self):
+    def test_login_does_not_require_account_type_selection(self):
         user = SimpleNamespace(
             id=7,
             email="student@example.com",
             account_type="student",
         )
-        with (
-            patch(
-                "backend.main.authenticate_analyst",
-                new_callable=AsyncMock,
-                return_value=user,
-            ),
-            patch("backend.main.save_activity_event", new_callable=AsyncMock),
-            patch("backend.main.create_session", new_callable=AsyncMock) as create_session,
-        ):
-            response = self.client.post(
+        routes = (
+            (
                 "/auth/login",
-                headers={"Origin": "http://localhost:3000"},
-                json={
-                    "email": "student@example.com",
-                    "password": "a-strong-password",
-                    "account_type": "professional",
-                },
-            )
+                {"Origin": "http://localhost:3000"},
+                "+91 (98765) 43210",
+            ),
+            ("/mobile/auth/login", {}, "+91 (98765) 43210"),
+        )
+        for path, headers, identifier in routes:
+            with (
+                patch(
+                    "backend.main.authenticate_analyst",
+                    new_callable=AsyncMock,
+                    return_value=user,
+                ) as authenticate,
+                patch(
+                    "backend.main.create_session",
+                    new_callable=AsyncMock,
+                ) as create_session,
+            ):
+                response = self.client.post(
+                    path,
+                    headers=headers,
+                    json={
+                        "identifier": identifier,
+                        "password": "a-strong-password",
+                    },
+                )
 
-        self.assertEqual(response.status_code, 401)
-        create_session.assert_not_awaited()
+            with self.subTest(path=path):
+                self.assertEqual(response.status_code, 200)
+                self.assertIn("mfa_setup_required", response.json())
+                authenticate.assert_awaited_once_with(
+                    "+919876543210",
+                    "a-strong-password",
+                )
+                create_session.assert_not_awaited()
 
     def test_dashboard_evidence_requires_an_analyst_session(self):
         with patch(
@@ -1408,7 +1534,7 @@ class AuthenticationRouteTests(unittest.TestCase):
         with (
             patch("backend.main.FRONTEND_ORIGINS", ("http://localhost:3000",)),
             patch(
-                "backend.main.find_analyst_by_email",
+                "backend.main.find_analyst_by_identifier",
                 new_callable=AsyncMock,
                 return_value=user,
             ),
@@ -1447,7 +1573,7 @@ class AuthenticationRouteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["email"], user.email)
 
-    def test_password_reset_request_is_generic_and_emails_only_verified_accounts(self):
+    def test_password_reset_reports_missing_accounts_and_resolves_mobile_numbers(self):
         user = SimpleNamespace(
             id=7,
             email="analyst@example.com",
@@ -1456,10 +1582,10 @@ class AuthenticationRouteTests(unittest.TestCase):
         )
         with (
             patch(
-                "backend.main.find_analyst_by_email",
+                "backend.main.find_analyst_by_identifier",
                 new_callable=AsyncMock,
-                side_effect=[user, None],
-            ),
+                side_effect=[user, user, None],
+            ) as find_user,
             patch(
                 "backend.main.issue_password_reset_token",
                 new_callable=AsyncMock,
@@ -1470,7 +1596,11 @@ class AuthenticationRouteTests(unittest.TestCase):
         ):
             existing_response = self.client.post(
                 "/auth/forgot-password",
-                json={"email": "analyst@example.com"},
+                json={"identifier": "analyst@example.com"},
+            )
+            mobile_response = self.client.post(
+                "/auth/forgot-password",
+                json={"identifier": "+91 (98765) 43210"},
             )
             missing_response = self.client.post(
                 "/auth/forgot-password",
@@ -1478,13 +1608,18 @@ class AuthenticationRouteTests(unittest.TestCase):
             )
 
         self.assertEqual(existing_response.status_code, 202)
-        self.assertEqual(existing_response.json(), missing_response.json())
-        self.assertNotIn("r" * 54, existing_response.text)
-        issue_token.assert_awaited_once_with(
-            user,
-            minimum_interval_seconds=60,
+        self.assertEqual(mobile_response.status_code, 202)
+        self.assertIn("email address linked", existing_response.json()["message"])
+        self.assertEqual(missing_response.status_code, 404)
+        self.assertEqual(
+            missing_response.json()["detail"],
+            "No account is registered with that email or mobile number.",
         )
-        send_email.assert_awaited_once()
+        self.assertNotIn("r" * 54, existing_response.text)
+        find_user.assert_any_await("analyst@example.com")
+        find_user.assert_any_await("+919876543210")
+        self.assertEqual(issue_token.await_count, 2)
+        self.assertEqual(send_email.await_count, 2)
         self.assertIn(
             "https://dashboard.example/reset-password?token=" + "r" * 54,
             send_email.await_args.args[2],
@@ -1515,6 +1650,35 @@ class AuthenticationRouteTests(unittest.TestCase):
         reset_password.assert_any_await("r" * 40, "a-new-strong-password")
         reset_password.assert_any_await("r" * 40, "another-strong-password")
 
+    def test_password_reset_surfaces_mail_provider_failure_for_registered_account(self):
+        user = SimpleNamespace(
+            id=7,
+            email="analyst@example.com",
+            full_name="Analyst One",
+            is_verified=True,
+        )
+        with (
+            patch("backend.main.find_analyst_by_identifier", new_callable=AsyncMock, return_value=user),
+            patch(
+                "backend.main.issue_password_reset_token",
+                new_callable=AsyncMock,
+                return_value="r" * 54,
+            ),
+            patch("backend.main.FRONTEND_ORIGINS", ("https://dashboard.example",)),
+            patch(
+                "backend.main.send_email",
+                new_callable=AsyncMock,
+                side_effect=RuntimeError("provider unavailable"),
+            ),
+        ):
+            response = self.client.post(
+                "/auth/forgot-password",
+                json={"identifier": "analyst@example.com"},
+            )
+
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("account was found", response.json()["detail"])
+
     def test_password_reset_email_still_supports_android_without_frontend_origin(self):
         user = SimpleNamespace(
             id=7,
@@ -1524,7 +1688,7 @@ class AuthenticationRouteTests(unittest.TestCase):
         )
         with (
             patch(
-                "backend.main.find_analyst_by_email",
+                "backend.main.find_analyst_by_identifier",
                 new_callable=AsyncMock,
                 return_value=user,
             ),
@@ -1538,7 +1702,7 @@ class AuthenticationRouteTests(unittest.TestCase):
         ):
             response = self.client.post(
                 "/auth/forgot-password",
-                json={"email": "analyst@example.com"},
+                json={"identifier": "analyst@example.com"},
             )
 
         self.assertEqual(response.status_code, 202)

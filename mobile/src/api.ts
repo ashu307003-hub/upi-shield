@@ -235,9 +235,8 @@ async function request<T>(
 
 export async function login(
   apiUrl: string,
-  email: string,
+  identifier: string,
   password: string,
-  accountType: Analyst["account_type"],
 ): Promise<LoginResult> {
   const response = await request<{
     user?: Analyst;
@@ -250,9 +249,8 @@ export async function login(
   }>(apiUrl, "/mobile/auth/login", null, {
     method: "POST",
     body: JSON.stringify({
-      email: email.trim(),
+      identifier: identifier.trim(),
       password,
-      account_type: accountType,
     }),
   });
   if (response.mfa_setup_required || response.mfa_required) {
@@ -276,6 +274,26 @@ export async function login(
     user: response.user,
     sessionToken: response.session_token,
   };
+}
+
+export async function register(
+  apiUrl: string,
+  account: {
+    fullName: string;
+    mobileNumber: string;
+    email: string;
+    password: string;
+  },
+): Promise<{ message: string; email: string }> {
+  return request(apiUrl, "/mobile/auth/register", null, {
+    method: "POST",
+    body: JSON.stringify({
+      full_name: account.fullName,
+      mobile_number: account.mobileNumber,
+      email: account.email.trim(),
+      password: account.password,
+    }),
+  });
 }
 
 export async function completeMfa(
@@ -336,7 +354,7 @@ export async function confirmMfa(
 
 export async function requestPasswordReset(
   apiUrl: string,
-  email: string,
+  identifier: string,
 ): Promise<string> {
   const response = await request<{ message: string }>(
     apiUrl,
@@ -344,7 +362,7 @@ export async function requestPasswordReset(
     null,
     {
       method: "POST",
-      body: JSON.stringify({ email: email.trim() }),
+    body: JSON.stringify({ identifier: identifier.trim() }),
     },
   );
   return response.message;

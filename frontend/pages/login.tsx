@@ -17,27 +17,14 @@ export default function Login() {
   const [isRegistering, setIsRegistering] = useState(false);
   const [isRequestingReset, setIsRequestingReset] = useState(false);
   const [resetRequestSent, setResetRequestSent] = useState(false);
+  const [resetMessage, setResetMessage] = useState("");
   const [verificationPending, setVerificationPending] = useState(false);
   const [verificationComplete, setVerificationComplete] = useState(false);
   const [verificationLoading, setVerificationLoading] = useState(false);
   const [fullName, setFullName] = useState("");
   const [mobileNumber, setMobileNumber] = useState("");
-  const [accountType, setAccountType] = useState<
-    "" | "student" | "professional"
-  >("");
-  const [studentIdCard, setStudentIdCard] = useState<File | null>(null);
-  const [profileDetails, setProfileDetails] = useState({
-    academic_session: "",
-    institution: "",
-    department: "",
-    course: "",
-    study_year: "",
-    employer: "",
-    job_title: "",
-    employment_type: "",
-    employee_id: "",
-  });
   const [email, setEmail] = useState("");
+  const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -92,24 +79,8 @@ export default function Login() {
     event.preventDefault();
     setError("");
 
-    if (!accountType) {
-      setError("Select whether this is a student or professional account.");
-      return;
-    }
     if (isRegistering && password !== confirmPassword) {
       setError("Your passwords do not match.");
-      return;
-    }
-    if (isRegistering && accountType === "student" && !studentIdCard) {
-      setError("Upload your student ID card.");
-      return;
-    }
-    if (
-      isRegistering &&
-      studentIdCard &&
-      studentIdCard.size > 5 * 1024 * 1024
-    ) {
-      setError("Student ID cards must be 5 MB or smaller.");
       return;
     }
 
@@ -122,30 +93,9 @@ export default function Login() {
         formData.append("mobile_number", mobileNumber);
         formData.append("email", email);
         formData.append("password", password);
-        formData.append("account_type", accountType);
-        const fields: (keyof typeof profileDetails)[] =
-          accountType === "student"
-            ? [
-                "academic_session",
-                "institution",
-                "department",
-                "course",
-                "study_year",
-              ]
-            : [
-                "employer",
-                "department",
-                "job_title",
-                "employment_type",
-                "employee_id",
-              ];
-        fields.forEach((field) =>
-          formData.append(field, profileDetails[field])
-        );
-        if (studentIdCard) formData.append("student_id_card", studentIdCard);
         await authApi.register(formData);
       } else {
-        result = await authApi.login(accountType, email, password);
+        result = await authApi.login(identifier, password);
       }
 
       if (isRegistering) {
@@ -283,17 +233,17 @@ export default function Login() {
     event.preventDefault();
     setError("");
     setResetRequestSent(false);
+    setResetMessage("");
     setLoading(true);
     try {
-      await authApi.requestPasswordReset(email);
+      const response = await authApi.requestPasswordReset(identifier);
       setResetRequestSent(true);
+      setResetMessage(response.message);
     } catch (requestError: unknown) {
       setError(
-        requestError instanceof ApiError && requestError.status === 404
-          ? "Password reset is not available on the configured API yet. Update the backend deployment and try again."
-          : requestError instanceof Error
-            ? requestError.message
-            : "Could not request a password reset."
+        requestError instanceof Error
+          ? requestError.message
+          : "Could not request a password reset."
       );
     } finally {
       setLoading(false);
@@ -512,10 +462,10 @@ export default function Login() {
                 : mfaChallenge
                 ? "Enter a code from your authenticator. You can use a recovery code if you cannot access your device."
                 : isRegistering
-                ? "Tell us whether you are a student or a working professional."
+                ? "Create an account with your contact details."
                 : isRequestingReset
                   ? "Enter the email address on your account. If it exists, we’ll send a one-time reset link."
-                  : "Choose the account type you used when you signed up."}
+                  : "Enter your email address and password to continue."}
             </p>
 
             {mfaRecoveryCodes.length > 0 ? (
@@ -604,23 +554,22 @@ export default function Login() {
               </form>
             ) : isRequestingReset ? (
               <form className="login-form" onSubmit={requestPasswordReset}>
-                <label htmlFor="reset-email">Email address</label>
+                <label htmlFor="reset-email">Email or mobile number</label>
                 <div className="login-input-wrap">
                   <input
                     id="reset-email"
-                    type="email"
-                    autoComplete="email"
+                    type="text"
+                    autoComplete="username"
                     required
                     maxLength={254}
-                    placeholder="you@organization.com"
-                    value={email}
-                    onChange={(event) => setEmail(event.target.value)}
+                    placeholder="Email address or +91 mobile number"
+                    value={identifier}
+                    onChange={(event) => setIdentifier(event.target.value)}
                   />
                 </div>
                 {resetRequestSent && (
                   <div className="verification-success" role="status">
-                    If an account exists for that email, a reset link will be
-                    sent. Check your inbox and spam folder.
+                    {resetMessage}
                   </div>
                 )}
                 {error && (
@@ -638,24 +587,6 @@ export default function Login() {
               </form>
             ) : (
             <form className="login-form" onSubmit={submit}>
-              <label htmlFor="account-type">Who is this account for?</label>
-              <select
-                id="account-type"
-                className="account-type-select"
-                required
-                value={accountType}
-                onChange={(event) => {
-                  setAccountType(event.target.value as typeof accountType);
-                  setStudentIdCard(null);
-                }}
-              >
-                <option value="" disabled>
-                  Choose one
-                </option>
-                <option value="student">Student</option>
-                <option value="professional">Working professional</option>
-              </select>
-
               {isRegistering && (
                 <>
                   <label htmlFor="analyst-name">Full name</label>
@@ -692,193 +623,11 @@ export default function Login() {
                     Include your country code, for example +91.
                   </p>
 
-                  {accountType === "student" && (
-                    <>
-                      <label htmlFor="institution">School, college, or university</label>
-                      <div className="login-input-wrap">
-                        <input
-                          id="institution"
-                          required
-                          maxLength={160}
-                          value={profileDetails.institution}
-                          onChange={(event) =>
-                            setProfileDetails((details) => ({
-                              ...details,
-                              institution: event.target.value,
-                            }))
-                          }
-                        />
-                      </div>
-                      <label htmlFor="academic-session">School year or session</label>
-                      <div className="login-input-wrap">
-                        <input
-                          id="academic-session"
-                          required
-                          maxLength={40}
-                          placeholder="e.g. 2026-2027"
-                          value={profileDetails.academic_session}
-                          onChange={(event) =>
-                            setProfileDetails((details) => ({
-                              ...details,
-                              academic_session: event.target.value,
-                            }))
-                          }
-                        />
-                      </div>
-                      <label htmlFor="student-department">Department or field of study</label>
-                      <div className="login-input-wrap">
-                        <input
-                          id="student-department"
-                          required
-                          maxLength={120}
-                          value={profileDetails.department}
-                          onChange={(event) =>
-                            setProfileDetails((details) => ({
-                              ...details,
-                              department: event.target.value,
-                            }))
-                          }
-                        />
-                      </div>
-                      <label htmlFor="course">Course or program</label>
-                      <div className="login-input-wrap">
-                        <input
-                          id="course"
-                          required
-                          maxLength={160}
-                          value={profileDetails.course}
-                          onChange={(event) =>
-                            setProfileDetails((details) => ({
-                              ...details,
-                              course: event.target.value,
-                            }))
-                          }
-                        />
-                      </div>
-                      <label htmlFor="study-year">Current year of study</label>
-                      <div className="login-input-wrap">
-                        <input
-                          id="study-year"
-                          required
-                          maxLength={40}
-                          placeholder="e.g. 2nd year"
-                          value={profileDetails.study_year}
-                          onChange={(event) =>
-                            setProfileDetails((details) => ({
-                              ...details,
-                              study_year: event.target.value,
-                            }))
-                          }
-                        />
-                      </div>
-                      <label htmlFor="student-id-card">Upload your student ID card</label>
-                      <div className="login-input-wrap login-file-input-wrap">
-                        <input
-                          id="student-id-card"
-                          type="file"
-                          accept="image/png,image/jpeg,application/pdf"
-                          required
-                          onChange={(event) =>
-                            setStudentIdCard(event.target.files?.[0] ?? null)
-                          }
-                        />
-                      </div>
-                      <p className="password-hint">
-                        Use a PNG, JPEG, or PDF file up to 5 MB. Only you can
-                        view this file after signing in.
-                      </p>
-                    </>
-                  )}
-
-                  {accountType === "professional" && (
-                    <>
-                      <label htmlFor="employer">Company or employer</label>
-                      <div className="login-input-wrap">
-                        <input
-                          id="employer"
-                          required
-                          maxLength={160}
-                          value={profileDetails.employer}
-                          onChange={(event) =>
-                            setProfileDetails((details) => ({
-                              ...details,
-                              employer: event.target.value,
-                            }))
-                          }
-                        />
-                      </div>
-                      <label htmlFor="professional-department">Department or team</label>
-                      <div className="login-input-wrap">
-                        <input
-                          id="professional-department"
-                          required
-                          maxLength={120}
-                          value={profileDetails.department}
-                          onChange={(event) =>
-                            setProfileDetails((details) => ({
-                              ...details,
-                              department: event.target.value,
-                            }))
-                          }
-                        />
-                      </div>
-                      <label htmlFor="job-title">Job title</label>
-                      <div className="login-input-wrap">
-                        <input
-                          id="job-title"
-                          required
-                          maxLength={120}
-                          value={profileDetails.job_title}
-                          onChange={(event) =>
-                            setProfileDetails((details) => ({
-                              ...details,
-                              job_title: event.target.value,
-                            }))
-                          }
-                        />
-                      </div>
-                      <label htmlFor="employment-type">Work arrangement</label>
-                      <select
-                        id="employment-type"
-                        className="account-type-select"
-                        required
-                        value={profileDetails.employment_type}
-                        onChange={(event) =>
-                          setProfileDetails((details) => ({
-                            ...details,
-                            employment_type: event.target.value,
-                          }))
-                        }
-                      >
-                        <option value="" disabled>
-                          Choose one
-                        </option>
-                        <option>Full-time</option>
-                        <option>Part-time</option>
-                        <option>Contract</option>
-                        <option>Internship</option>
-                        <option>Self-employed</option>
-                      </select>
-                      <label htmlFor="employee-id">Employee or staff ID</label>
-                      <div className="login-input-wrap">
-                        <input
-                          id="employee-id"
-                          required
-                          maxLength={80}
-                          value={profileDetails.employee_id}
-                          onChange={(event) =>
-                            setProfileDetails((details) => ({
-                              ...details,
-                              employee_id: event.target.value,
-                            }))
-                          }
-                        />
-                      </div>
-                    </>
-                  )}
                 </>
               )}
-              <label htmlFor="analyst-email">Email address</label>
+              <label htmlFor="analyst-email">
+                {isRegistering ? "Email address" : "Email or mobile number"}
+              </label>
               <div className="login-input-wrap">
                 <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
                   <rect
@@ -899,13 +648,21 @@ export default function Login() {
                 </svg>
                 <input
                   id="analyst-email"
-                  type="email"
-                  autoComplete="email"
+                  type={isRegistering ? "email" : "text"}
+                  autoComplete={isRegistering ? "email" : "username"}
                   required
                   maxLength={254}
-                  placeholder="you@organization.com"
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
+                  placeholder={
+                    isRegistering
+                      ? "you@organization.com"
+                      : "Email address or +91 mobile number"
+                  }
+                  value={isRegistering ? email : identifier}
+                  onChange={(event) =>
+                    isRegistering
+                      ? setEmail(event.target.value)
+                      : setIdentifier(event.target.value)
+                  }
                 />
               </div>
 

@@ -13,8 +13,9 @@ export default function PrivacyPolicy() {
           <h2>Information handled by the service</h2>
           <p>
             Account information can include your name, email address, mobile
-            number, account type, and the student or employment details you
-            provide. Student accounts may include an uploaded student ID card.
+            number, and account type. New registrations do not request student
+            or employment details. Older accounts may still have those profile
+            details or an uploaded student ID card.
             The service also handles URLs, screenshots, page evidence, analysis
             results, and application files submitted for authorized checks.
           </p>

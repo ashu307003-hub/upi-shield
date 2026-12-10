@@ -38,13 +38,12 @@ export const authApi = {
       body: JSON.stringify({ token }),
     }),
 
-  login: (accountType: string, email: string, password: string) =>
+  login: (identifier: string, password: string) =>
     apiRequest<AuthResponse>("/auth/login", {
       method: "POST",
       credentials: "include",
       body: JSON.stringify({
-        account_type: accountType,
-        email,
+        identifier,
         password,
       }),
     }),
@@ -81,10 +80,10 @@ export const authApi = {
       body: JSON.stringify({ email }),
     }),
 
-  requestPasswordReset: (email: string) =>
-    apiRequest<void>("/auth/forgot-password", {
+  requestPasswordReset: (identifier: string) =>
+    apiRequest<{ message: string }>("/auth/forgot-password", {
       method: "POST",
-      body: JSON.stringify({ email }),
+      body: JSON.stringify({ identifier }),
     }),
 
   resetPassword: (token: string, password: string) =>

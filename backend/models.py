@@ -3,7 +3,7 @@ from enum import StrEnum
 
 from typing import Literal
 
-from pydantic import BaseModel, Field, HttpUrl, field_validator, model_validator
+from pydantic import AliasChoices, BaseModel, Field, HttpUrl, field_validator
 
 
 class FindingStatus(StrEnum):
@@ -61,7 +61,7 @@ class QrCheckRequest(BaseModel):
 class AuthCredentials(BaseModel):
     email: str = Field(min_length=3, max_length=254)
     password: str = Field(min_length=12, max_length=128)
-    account_type: Literal["student", "professional"]
+    account_type: Literal["student", "professional"] = "professional"
 
     @field_validator("email")
     @classmethod
@@ -116,18 +116,6 @@ class RegisterRequest(AuthCredentials):
             raise ValueError("Profile details must not contain control characters")
         return value or None
 
-    @model_validator(mode="after")
-    def validate_account_details(self):
-        required_fields = (
-            ("academic_session", "institution", "department", "course", "study_year")
-            if self.account_type == "student"
-            else ("employer", "department", "job_title", "employment_type", "employee_id")
-        )
-        if any(getattr(self, field) is None for field in required_fields):
-            account_label = "student" if self.account_type == "student" else "professional"
-            raise ValueError(f"Complete all required {account_label} profile details")
-        return self
-
     @field_validator("full_name")
     @classmethod
     def normalize_full_name(cls, name: str) -> str:
@@ -150,6 +138,26 @@ class RegisterRequest(AuthCredentials):
         return phone
 
 
+class AccountIdentifierRequest(BaseModel):
+    identifier: str = Field(
+        min_length=3,
+        max_length=254,
+        validation_alias=AliasChoices("identifier", "email"),
+    )
+
+    @field_validator("identifier")
+    @classmethod
+    def normalize_identifier(cls, identifier: str) -> str:
+        identifier = identifier.strip()
+        if "@" in identifier:
+            return AuthCredentials.normalize_email(identifier)
+        return RegisterRequest.normalize_mobile_number(identifier)
+
+
+class LoginCredentials(AccountIdentifierRequest):
+    password: str = Field(min_length=12, max_length=128)
+
+
 class EmailTokenRequest(BaseModel):
     token: str = Field(min_length=32, max_length=128)
 
@@ -163,13 +171,8 @@ class ResendVerificationRequest(BaseModel):
         return AuthCredentials.normalize_email(email)
 
 
-class PasswordResetRequest(BaseModel):
-    email: str = Field(min_length=3, max_length=254)
-
-    @field_validator("email")
-    @classmethod
-    def normalize_email(cls, email: str) -> str:
-        return AuthCredentials.normalize_email(email)
+class PasswordResetRequest(AccountIdentifierRequest):
+    pass
 
 
 class PasswordResetCompletion(BaseModel):

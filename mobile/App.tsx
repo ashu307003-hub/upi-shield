@@ -4,7 +4,6 @@ import { useShareIntent } from "expo-share-intent";
 import { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
-  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -35,6 +34,7 @@ import {
   logout,
   MfaCompletionResult,
   readSessionToken,
+  register,
   RiskResult,
   resetPassword,
   requestPasswordReset,
@@ -72,11 +72,12 @@ function extractSharedLink(value: string | null | undefined): string {
 export default function App() {
   const { hasShareIntent, shareIntent, resetShareIntent } = useShareIntent();
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
-  const { apiUrl, webUrl, configurationError } = mobileEndpoints;
+  const { apiUrl, configurationError } = mobileEndpoints;
   const [token, setToken] = useState<string | null>(null);
   const [user, setUser] = useState<Analyst | null>(null);
   const [screen, setScreen] = useState<Screen>("dashboard");
   const [email, setEmail] = useState("");
+  const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [mfaChallenge, setMfaChallenge] = useState<
     Extract<LoginResult, { kind: "mfa" }> | null
@@ -91,8 +92,10 @@ export default function App() {
   const [resetToken, setResetToken] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmNewPassword, setConfirmNewPassword] = useState("");
-  const [accountType, setAccountType] =
-    useState<Analyst["account_type"]>("professional");
+  const [isRegistering, setIsRegistering] = useState(false);
+  const [fullName, setFullName] = useState("");
+  const [mobileNumber, setMobileNumber] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [target, setTarget] = useState("");
   const [brandKeywords, setBrandKeywords] = useState("");
   const [result, setResult] = useState<RiskResult | null>(null);
@@ -236,7 +239,7 @@ export default function App() {
     setNotice("");
     setBusy(true);
     try {
-      const result = await login(apiUrl, email, password, accountType);
+      const result = await login(apiUrl, identifier, password);
       setPassword("");
       if (result.kind === "mfa") {
         setMfaChallenge(result);
@@ -322,18 +325,39 @@ export default function App() {
   async function handleCreateAccount() {
     setError("");
     setNotice("");
+    if (!fullName.trim() || !mobileNumber.trim()) {
+      setError("Enter your name and mobile number.");
+      return;
+    }
+    if (password.length < 12 || password.length > 128) {
+      setError("Use a password with 12 to 128 characters.");
+      return;
+    }
+    if (password !== confirmPassword) {
+      setError("Your passwords do not match.");
+      return;
+    }
+
+    setBusy(true);
     try {
-      const registrationUrl = new URL(
-        "/login?mode=register",
-        webUrl,
-      ).toString();
-      await Linking.openURL(registrationUrl);
-    } catch (linkError: unknown) {
+      const response = await register(apiUrl, {
+        fullName: fullName.trim(),
+        mobileNumber,
+        email,
+        password,
+      });
+      setIsRegistering(false);
+      setPassword("");
+      setConfirmPassword("");
+      setNotice(response.message);
+    } catch (registrationError: unknown) {
       setError(
-        linkError instanceof Error
-          ? `Could not open account creation: ${linkError.message}`
-          : "Could not open account creation. Try again.",
+        registrationError instanceof Error
+          ? registrationError.message
+          : "Could not create your account.",
       );
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -342,11 +366,9 @@ export default function App() {
     setNotice("");
     setBusy(true);
     try {
-      await requestPasswordReset(apiUrl, email);
+      const message = await requestPasswordReset(apiUrl, identifier);
       setResetRequestSent(true);
-      setNotice(
-        "If an account exists for that email, a link and one-time code will be sent. Open the link in a browser or enter the code below.",
-      );
+      setNotice(message);
     } catch (resetError: unknown) {
       setError(
         resetError instanceof Error
@@ -539,13 +561,17 @@ export default function App() {
               ? "SAVE YOUR RECOVERY CODES"
               : mfaChallenge
                 ? "MULTI-FACTOR SIGN-IN"
-                : "SECURE ACCOUNT"}
+                : isRegistering
+                  ? "CREATE YOUR ACCOUNT"
+                  : "SECURE ACCOUNT"}
           </Text>
           <Text style={styles.loginCardTitle}>
             {mfaRecoveryCodes.length
               ? "Save your recovery codes"
               : mfaChallenge
                 ? "Verify your sign-in"
+                : isRegistering
+                  ? "Create your account"
                 : isRequestingReset
                   ? "Reset your password"
                   : "Sign in"}
@@ -642,24 +668,52 @@ export default function App() {
             </View>
           ) : (
             <>
-              <Text style={styles.label}>Email address</Text>
+              {isRegistering ? (
+                <>
+                  <Text style={styles.label}>Full name</Text>
+                  <TextInput
+                    autoComplete="name"
+                    onChangeText={setFullName}
+                    placeholder="Your name"
+                    placeholderTextColor={colors.placeholder}
+                    style={styles.input}
+                    value={fullName}
+                  />
+                  <Text style={styles.label}>Mobile number</Text>
+                  <TextInput
+                    autoComplete="tel"
+                    keyboardType="phone-pad"
+                    onChangeText={setMobileNumber}
+                    placeholder="+91 98765 43210"
+                    placeholderTextColor={colors.placeholder}
+                    style={styles.input}
+                    value={mobileNumber}
+                  />
+                </>
+              ) : null}
+              <Text style={styles.label}>
+                {isRegistering ? "Email address" : "Email or mobile number"}
+              </Text>
               <TextInput
                 autoCapitalize="none"
-                autoComplete="email"
-                keyboardType="email-address"
-                onChangeText={setEmail}
-                placeholder="you@organization.com"
+                autoComplete={isRegistering ? "email" : "username"}
+                keyboardType={isRegistering ? "email-address" : "default"}
+                onChangeText={isRegistering ? setEmail : setIdentifier}
+                placeholder={
+                  isRegistering
+                    ? "you@organization.com"
+                    : "Email address or +91 mobile number"
+                }
                 placeholderTextColor={colors.placeholder}
                 style={styles.input}
-                value={email}
+                value={isRegistering ? email : identifier}
               />
               {isRequestingReset ? (
                 <>
                   <Text style={styles.bodyText}>
-                    We’ll email a one-time link if this address has a verified
-                    account. Open the link in your browser, or enter the reset
-                    code from the email below to change your password in this
-                    app.
+                    Enter the email or mobile number registered to your
+                    account. We’ll send reset instructions to its email
+                    address.
                   </Text>
                   {notice ? <Message tone="info" text={notice} /> : null}
                   {error ? <Message tone="error" text={error} /> : null}
@@ -725,21 +779,49 @@ export default function App() {
                     <Text style={styles.linkText}>Back to sign in</Text>
                   </Pressable>
                 </>
+              ) : isRegistering ? (
+                <>
+                  <Text style={styles.label}>Password</Text>
+                  <TextInput
+                    autoCapitalize="none"
+                    autoComplete="new-password"
+                    onChangeText={setPassword}
+                    placeholder="At least 12 characters"
+                    placeholderTextColor={colors.placeholder}
+                    secureTextEntry
+                    style={styles.input}
+                    value={password}
+                  />
+                  <Text style={styles.label}>Confirm password</Text>
+                  <TextInput
+                    autoCapitalize="none"
+                    autoComplete="new-password"
+                    onChangeText={setConfirmPassword}
+                    placeholder="Enter your password again"
+                    placeholderTextColor={colors.placeholder}
+                    secureTextEntry
+                    style={styles.input}
+                    value={confirmPassword}
+                  />
+                  {notice ? <Message tone="info" text={notice} /> : null}
+                  {error ? <Message tone="error" text={error} /> : null}
+                  <PrimaryButton
+                    disabled={busy}
+                    label={busy ? "Creating account…" : "Create account"}
+                    onPress={() => void handleCreateAccount()}
+                  />
+                  <Pressable
+                    onPress={() => {
+                      setError("");
+                      setNotice("");
+                      setIsRegistering(false);
+                    }}
+                  >
+                    <Text style={styles.linkText}>Already have an account? Sign in</Text>
+                  </Pressable>
+                </>
               ) : (
                 <>
-                  <Text style={styles.label}>Account type</Text>
-                  <View style={styles.segmentRow}>
-                    <Segment
-                      active={accountType === "student"}
-                      label="Student"
-                      onPress={() => setAccountType("student")}
-                    />
-                    <Segment
-                      active={accountType === "professional"}
-                      label="Professional"
-                      onPress={() => setAccountType("professional")}
-                    />
-                  </View>
                   <Text style={styles.label}>Password</Text>
                   <TextInput
                     autoCapitalize="none"
@@ -759,7 +841,12 @@ export default function App() {
                   />
                   <PrimaryButton
                     label="Create an account"
-                    onPress={() => void handleCreateAccount()}
+                    onPress={() => {
+                      setError("");
+                      setNotice("");
+                      setIsRequestingReset(false);
+                      setIsRegistering(true);
+                    }}
                     secondary
                   />
                   <Pressable
@@ -772,9 +859,6 @@ export default function App() {
                   >
                     <Text style={styles.linkText}>Forgot password?</Text>
                   </Pressable>
-                  <Text style={styles.hint}>
-                    Account setup opens in your web browser.
-                  </Text>
                 </>
               )}
             </>
@@ -1319,25 +1403,6 @@ function RiskCard({ result }: { result: RiskResult | null }) {
   );
 }
 
-function Segment({
-  active,
-  label,
-  onPress,
-}: {
-  active: boolean;
-  label: string;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      style={[styles.segment, active && styles.segmentActive]}
-    >
-      <Text style={[styles.segmentText, active && styles.segmentTextActive]}>{label}</Text>
-    </Pressable>
-  );
-}
-
 function PrimaryButton({
   disabled,
   label,
@@ -1672,20 +1737,6 @@ const styles = StyleSheet.create({
   dotDanger: { backgroundColor: colors.red },
   dotWarning: { backgroundColor: colors.gold },
   disclaimer: { color: colors.muted, fontSize: 12, lineHeight: 18, paddingHorizontal: 3 },
-  segmentRow: { flexDirection: "row", gap: 10 },
-  segment: {
-    flex: 1,
-    minHeight: 44,
-    justifyContent: "center",
-    alignItems: "center",
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 6,
-    backgroundColor: colors.panel,
-  },
-  segmentActive: { borderColor: colors.mint, backgroundColor: colors.panelAlt },
-  segmentText: { color: colors.muted, fontSize: 13, fontWeight: "700" },
-  segmentTextActive: { color: colors.mint },
   button: {
     minHeight: 50,
     marginTop: 14,

@@ -621,6 +621,27 @@ async def find_analyst_by_email(email: str) -> AnalystUser | None:
         return result.scalar_one_or_none()
 
 
+async def find_analyst_by_mobile(mobile_number: str) -> AnalystUser | None:
+    async with session_factory() as session:
+        result = await session.execute(
+            select(AnalystUser)
+            .where(AnalystUser.mobile_number == mobile_number)
+            .limit(2)
+        )
+        users = result.scalars().all()
+    if len(users) > 1:
+        raise ValueError(
+            "This mobile number is linked to multiple accounts. Use your email instead."
+        )
+    return users[0] if users else None
+
+
+async def find_analyst_by_identifier(identifier: str) -> AnalystUser | None:
+    if "@" in identifier:
+        return await find_analyst_by_email(identifier)
+    return await find_analyst_by_mobile(identifier)
+
+
 async def issue_password_reset_token(
     user: AnalystUser,
     minimum_interval_seconds: int = 0,
@@ -706,21 +727,20 @@ async def reset_analyst_password(token: str, password: str) -> bool:
     return True
 
 
-async def authenticate_analyst(email: str, password: str) -> AnalystUser | None:
-    async with session_factory() as session:
-        result = await session.execute(
-            select(AnalystUser).where(AnalystUser.email == email)
-        )
-        user = result.scalar_one_or_none()
-        if user is None or not await asyncio.to_thread(
-            verify_password,
-            password,
-            user.password_hash,
-        ):
-            return None
-        if not user.is_verified:
-            raise PermissionError("Confirm your email address before signing in")
-        return user
+async def authenticate_analyst(
+    identifier: str,
+    password: str,
+) -> AnalystUser | None:
+    user = await find_analyst_by_identifier(identifier)
+    if user is None or not await asyncio.to_thread(
+        verify_password,
+        password,
+        user.password_hash,
+    ):
+        return None
+    if not user.is_verified:
+        raise PermissionError("Confirm your email address before signing in")
+    return user
 
 
 async def record_login(user: AnalystUser) -> None:
