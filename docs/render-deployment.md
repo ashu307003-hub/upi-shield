@@ -64,16 +64,18 @@ Render's local filesystem is temporary, so screenshots stored under
 screenshots, UPI Shield can store them in a private Google Drive folder and
 stream them through authenticated API routes. Old screenshots whose local files
 have already disappeared cannot be recovered from their database records alone.
+New files are named `detection-{id}-screenshot.{extension}` using the detection
+record ID, so each Drive image can be matched to its database record.
 
 1. In Google Cloud Console, choose or create a project and enable the Google
    Drive API.
-2. Configure the OAuth consent screen and add `upishield03@gmail.com` as a test
+2. Configure the OAuth consent screen and add `upisheild03@gmail.com` as a test
    user if the app is in Testing mode.
 3. Create a Web application OAuth client and add
    `http://127.0.0.1:8765/callback` as an authorized redirect URI. Download its
    client JSON file.
 4. From the repository root, run `python scripts\google_drive_oauth_setup.py`.
-   Sign in as `upishield03@gmail.com` when Google opens. The helper verifies the
+   Sign in as `upisheild03@gmail.com` when Google opens. The helper verifies the
    account, creates a private `UPI Shield Screenshots` folder, and saves the
    settings to `~/upi-shield-google-drive.env`.
 5. Copy the values from that local file into the `upi-shield-api` Render

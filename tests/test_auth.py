@@ -8,10 +8,12 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
+from fastapi import HTTPException
 from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 import pyotp
 
+from backend.drive_storage import DriveStorageError
 from backend.auth import (
     _decrypt_mfa_secret,
     _recovery_code_hash,
@@ -41,7 +43,7 @@ from backend.db import (
     close_connections,
     save_detection,
 )
-from backend.main import app, client_ip_address
+from backend.main import _save_detection_with_storage, app, client_ip_address
 from backend.models import (
     AuthCredentials,
     LoginCredentials,
@@ -640,6 +642,114 @@ class DetectionOwnershipTests(unittest.TestCase):
                 )
                 self.assertEqual(record.owner_id, 11)
                 self.assertEqual(record.screenshot_drive_id, "drive_file_created")
+
+        asyncio.run(run_test())
+
+    def test_save_detection_flushes_id_without_committing_when_requested(self):
+        async def run_test():
+            async with self.session_factory() as session:
+                record = await save_detection(
+                    session,
+                    {
+                        "url": "https://created.example",
+                        "score": 0.4,
+                        "verdict": "suspicious",
+                    },
+                    "data/captures/created.png",
+                    "data/captures/created.html",
+                    commit=False,
+                )
+                self.assertIsNotNone(record.id)
+                await session.rollback()
+
+        asyncio.run(run_test())
+
+    def test_detection_screenshot_upload_uses_detection_id_filename(self):
+        async def run_test():
+            session = SimpleNamespace(
+                commit=AsyncMock(),
+                refresh=AsyncMock(),
+                rollback=AsyncMock(),
+            )
+            record = SimpleNamespace(id=42, screenshot_drive_id=None)
+            result = {
+                "url": "https://created.example",
+                "score": 0.4,
+                "verdict": "suspicious",
+            }
+            screenshot = "data/captures/created.png"
+            dom = "data/captures/created.html"
+            with (
+                patch(
+                    "backend.main.save_detection",
+                    new_callable=AsyncMock,
+                    return_value=record,
+                ) as persist,
+                patch(
+                    "backend.main.upload_screenshot",
+                    new_callable=AsyncMock,
+                    return_value="drive-file-id",
+                ) as upload,
+            ):
+                saved = await _save_detection_with_storage(
+                    session,
+                    result,
+                    screenshot,
+                    dom,
+                    owner_id=11,
+                )
+
+            self.assertIs(saved, record)
+            self.assertEqual(record.screenshot_drive_id, "drive-file-id")
+            persist.assert_awaited_once_with(
+                session,
+                result,
+                screenshot,
+                dom,
+                owner_id=11,
+                screenshot_drive_id=None,
+                commit=False,
+            )
+            upload.assert_awaited_once_with(screenshot, detection_id=42)
+            session.commit.assert_awaited_once()
+            session.refresh.assert_awaited_once_with(record)
+
+        asyncio.run(run_test())
+
+    def test_detection_storage_failure_rolls_back_uncommitted_record(self):
+        async def run_test():
+            session = SimpleNamespace(
+                commit=AsyncMock(),
+                refresh=AsyncMock(),
+                rollback=AsyncMock(),
+            )
+            with (
+                patch(
+                    "backend.main.save_detection",
+                    new_callable=AsyncMock,
+                    return_value=SimpleNamespace(id=42, screenshot_drive_id=None),
+                ),
+                patch(
+                    "backend.main.upload_screenshot",
+                    new_callable=AsyncMock,
+                    side_effect=DriveStorageError("Drive unavailable"),
+                ),
+            ):
+                with self.assertRaises(HTTPException) as raised:
+                    await _save_detection_with_storage(
+                        session,
+                        {
+                            "url": "https://created.example",
+                            "score": 0.4,
+                            "verdict": "suspicious",
+                        },
+                        "data/captures/created.png",
+                        "data/captures/created.html",
+                    )
+
+            self.assertEqual(raised.exception.status_code, 503)
+            session.rollback.assert_awaited_once()
+            session.commit.assert_not_awaited()
 
         asyncio.run(run_test())
 

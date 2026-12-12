@@ -86,6 +86,7 @@ class OAuthCallbackServer(ThreadingHTTPServer):
     callback_event: threading.Event
     authorization_code: str | None = None
     authorization_failed: bool = False
+    callback_received: bool = False
 
 
 class OAuthCallbackHandler(BaseHTTPRequestHandler):
@@ -94,7 +95,20 @@ class OAuthCallbackHandler(BaseHTTPRequestHandler):
         request = urlsplit(self.path)
 
         if request.path == "/complete":
-            self._respond(200, b"Authorization received. You can close this tab.")
+            if not server.callback_received:
+                self._respond(400, b"Authorization callback was not received.")
+                return
+            if server.authorization_failed:
+                self._respond(
+                    200,
+                    b"Authorization did not complete. You can close this tab.",
+                )
+            else:
+                self._respond(
+                    200,
+                    b"Authorization received. You can close this tab.",
+                )
+            server.callback_event.set()
             return
         if request.path != "/callback":
             self._respond(404, b"Not found.")
@@ -106,12 +120,12 @@ class OAuthCallbackHandler(BaseHTTPRequestHandler):
             self._respond(400, b"Authorization state did not match.")
             return
 
+        server.callback_received = True
         code = query.get("code", [""])[0]
         if code:
             server.authorization_code = code
         else:
             server.authorization_failed = True
-        server.callback_event.set()
         self.send_response(303)
         self.send_header("Location", "/complete")
         self.end_headers()
@@ -146,6 +160,7 @@ def get_authorization_code(
         server.callback_event = threading.Event()
         server.authorization_code = None
         server.authorization_failed = False
+        server.callback_received = False
         server_thread = threading.Thread(target=server.serve_forever, daemon=True)
         server_thread.start()
         try:

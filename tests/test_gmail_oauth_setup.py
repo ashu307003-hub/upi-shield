@@ -2,12 +2,16 @@ import base64
 import hashlib
 import json
 from pathlib import Path
+import threading
 import tempfile
 import unittest
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.request import urlopen
 
 from scripts.gmail_oauth_setup import (
     REDIRECT_URI,
+    OAuthCallbackHandler,
+    OAuthCallbackServer,
     build_authorization_url,
     create_pkce_pair,
     read_web_client,
@@ -45,7 +49,38 @@ class GmailOAuthSetupTests(unittest.TestCase):
         query = parse_qs(urlsplit(url).query)
 
         self.assertEqual(query["scope"], [DRIVE_SCOPE])
-        self.assertEqual(query["login_hint"], [EXPECTED_EMAIL])
+        self.assertEqual(query["login_hint"], ["upisheild03@gmail.com"])
+
+    def test_callback_server_stays_open_until_completion_page_loads(self):
+        with OAuthCallbackServer(
+            ("127.0.0.1", 0),
+            OAuthCallbackHandler,
+        ) as server:
+            server.expected_state = "state-value"
+            server.callback_event = threading.Event()
+            server.authorization_code = None
+            server.authorization_failed = False
+            server.callback_received = False
+            server_thread = threading.Thread(
+                target=server.serve_forever,
+                daemon=True,
+            )
+            server_thread.start()
+            try:
+                callback_query = urlencode(
+                    {"state": "state-value", "code": "authorization-code"}
+                )
+                callback_url = (
+                    f"http://127.0.0.1:{server.server_address[1]}"
+                    f"/callback?{callback_query}"
+                )
+                with urlopen(callback_url) as response:
+                    self.assertIn(b"Authorization received", response.read())
+                self.assertTrue(server.callback_event.is_set())
+                self.assertEqual(server.authorization_code, "authorization-code")
+            finally:
+                server.shutdown()
+                server_thread.join(timeout=3)
 
     def test_read_web_client_requires_local_redirect_uri(self):
         client_data = {

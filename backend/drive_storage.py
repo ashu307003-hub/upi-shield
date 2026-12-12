@@ -134,10 +134,17 @@ def _multipart_upload(
     return boundary, body
 
 
-async def upload_screenshot(path: str) -> str | None:
+async def upload_screenshot(
+    path: str,
+    detection_id: int | None = None,
+) -> str | None:
     settings = get_settings()
     if settings.screenshot_storage == "local":
         return None
+    if detection_id is None or detection_id < 1:
+        raise DriveStorageError(
+            "A detection ID is required for Google Drive screenshot uploads."
+        )
 
     screenshot_path = Path(path)
     content_type = SCREENSHOT_TYPES.get(screenshot_path.suffix.lower())
@@ -151,7 +158,7 @@ async def upload_screenshot(path: str) -> str | None:
     access_token = await _access_token()
     _, _, _, folder_id = _drive_credentials()
     boundary, body = _multipart_upload(
-        screenshot_path.name,
+        f"detection-{detection_id}-screenshot{screenshot_path.suffix.lower()}",
         content_type,
         content,
         folder_id,

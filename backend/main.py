@@ -376,23 +376,32 @@ async def _save_detection_with_storage(
     dom: str,
     owner_id: int | None = None,
 ) -> DetectionRecord:
+    record = await save_detection(
+        session,
+        result,
+        screenshot,
+        dom,
+        owner_id=owner_id,
+        screenshot_drive_id=None,
+        commit=False,
+    )
     try:
-        screenshot_drive_id = await upload_screenshot(screenshot)
+        screenshot_drive_id = await upload_screenshot(
+            screenshot,
+            detection_id=record.id,
+        )
     except DriveStorageError as error:
+        await session.rollback()
         logger.exception("Could not persist screenshot in configured storage.")
         raise HTTPException(
             status_code=503,
             detail="Screenshot storage is unavailable; this check was not saved.",
         ) from error
 
-    return await save_detection(
-        session,
-        result,
-        screenshot,
-        dom,
-        owner_id=owner_id,
-        screenshot_drive_id=screenshot_drive_id,
-    )
+    record.screenshot_drive_id = screenshot_drive_id
+    await session.commit()
+    await session.refresh(record)
+    return record
 
 
 # ============================================================

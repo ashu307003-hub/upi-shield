@@ -19,7 +19,7 @@ else:
     )
 
 
-EXPECTED_EMAIL = "upishield03@gmail.com"
+EXPECTED_EMAIL = "upisheild03@gmail.com"
 DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file openid email"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 USERINFO_URL = "https://openidconnect.googleapis.com/v1/userinfo"

@@ -490,6 +490,7 @@ async def save_detection(
     dom: str,
     owner_id: int | None = None,
     screenshot_drive_id: str | None = None,
+    commit: bool = True,
 ) -> DetectionRecord:
 
     signals = make_json_safe(
@@ -535,10 +536,11 @@ async def save_detection(
     )
 
     session.add(record)
+    await session.flush()
 
-    await session.commit()
-
-    await session.refresh(record)
+    if commit:
+        await session.commit()
+        await session.refresh(record)
 
     return record
 

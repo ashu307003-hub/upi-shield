@@ -58,7 +58,9 @@ class DriveStorageTests(unittest.TestCase):
                     side_effect=self._client_factory(handle_request),
                 ),
             ):
-                file_id = asyncio.run(upload_screenshot(str(screenshot)))
+                file_id = asyncio.run(
+                    upload_screenshot(str(screenshot), detection_id=42)
+                )
 
         request = upload_request["request"]
         self.assertEqual(file_id, "drive-file-id")
@@ -70,7 +72,16 @@ class DriveStorageTests(unittest.TestCase):
             request.headers["content-type"].startswith("multipart/related; boundary=")
         )
         self.assertIn(b'"parents":["folder-id"]', request.content)
+        self.assertIn(b'"name":"detection-42-screenshot.png"', request.content)
         self.assertIn(screenshot_bytes, request.content)
+
+    def test_google_drive_upload_requires_detection_id(self):
+        with patch("backend.drive_storage.get_settings", return_value=self.settings):
+            with self.assertRaisesRegex(
+                DriveStorageError,
+                "detection ID is required",
+            ):
+                asyncio.run(upload_screenshot("missing.png"))
 
     def test_download_fetches_file_using_private_api_token(self):
         image_bytes = b"\xff\xd8jpeg-data"
