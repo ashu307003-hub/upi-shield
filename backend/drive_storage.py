@@ -16,6 +16,7 @@ from .config import get_settings
 logger = logging.getLogger(__name__)
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
 GOOGLE_DRIVE_FILES_URL = "https://www.googleapis.com/drive/v3/files"
+GOOGLE_DRIVE_UPLOAD_URL = "https://www.googleapis.com/upload/drive/v3/files"
 SCREENSHOT_TYPES = {
     ".jpeg": "image/jpeg",
     ".jpg": "image/jpeg",
@@ -166,7 +167,7 @@ async def upload_screenshot(
     try:
         async with httpx.AsyncClient(timeout=45) as client:
             response = await client.post(
-                f"{GOOGLE_DRIVE_FILES_URL}?uploadType=multipart&fields=id",
+                f"{GOOGLE_DRIVE_UPLOAD_URL}?uploadType=multipart&fields=id",
                 content=body,
                 headers={
                     "Authorization": f"Bearer {access_token}",

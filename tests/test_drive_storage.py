@@ -64,6 +64,7 @@ class DriveStorageTests(unittest.TestCase):
 
         request = upload_request["request"]
         self.assertEqual(file_id, "drive-file-id")
+        self.assertEqual(request.url.path, "/upload/drive/v3/files")
         self.assertEqual(
             request.headers["authorization"],
             "Bearer access-token",
