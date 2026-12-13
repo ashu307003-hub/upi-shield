@@ -11,6 +11,8 @@ and connect this repository. Render reads `render.yaml` and creates:
 
 The API Dockerfile health check uses `/health`. The website is built from
 `frontend/` and is configured to use the API's public URL.
+The API image includes Tesseract OCR for screenshot text extraction. Deep image
+embeddings are optional and are not installed in the standard Render image.
 
 ## 2. Configure the API
 

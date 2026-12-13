@@ -11,7 +11,7 @@ Discovery / Capture
         ↓
 Screenshot + DOM + network evidence
         ↓
-Visual pHash + optional OCR
+Visual pHash + OCR
         ↓
 Behavioral DOM analysis
         ↓
@@ -38,7 +38,7 @@ Labelled evaluation metrics
 - **Graph:** Neo4j 5
 - **Queue/cache:** Redis 7 / Celery scaffold
 - **Capture:** Playwright
-- **Detection:** pHash, OCR when available, DOM/behavioral signals, URL/DNS/TLS/RDAP intelligence
+- **Detection:** pHash, Tesseract OCR, DOM/behavioral signals, URL/DNS/TLS/RDAP intelligence
 - **Reports:** ReportLab
 
 ## Start locally
@@ -78,12 +78,18 @@ MFA is not implemented by this setting.
 
 ```powershell
 python -m pip install -r requirements.txt
-python -m pip install -r requirements-ml.txt
 python -m playwright install chromium
 python -m uvicorn backend.main:app --reload
 ```
 
 Open `http://localhost:8000/docs`.
+
+The production Docker image includes Tesseract OCR. For local OCR, install the
+Tesseract executable for your operating system; without it, screenshot checks
+continue with an explicit OCR warning. Deep image embeddings are optional and
+are not installed in the standard deployment image. Install
+`requirements-ml.txt` only when intentionally enabling the experimental CNN or
+deep-embedding pipeline.
 
 ### 4. Frontend
 
@@ -170,9 +176,10 @@ secure storage.
 
 #### Deploying on Render
 
-The root `Dockerfile` packages the FastAPI backend and Chromium used by browser
-checks. The repository includes `render.yaml` for a Render Blueprint containing
-the API web service and PostgreSQL database.
+The root `Dockerfile` packages the FastAPI backend, Chromium used by browser
+checks, and Tesseract OCR. Deep image embeddings remain optional and are not
+installed in the standard Render image. The repository includes `render.yaml`
+for a Render Blueprint containing the API web service and PostgreSQL database.
 
 In Render, create a new Blueprint from this repository and review the environment
 variables. Set `FRONTEND_ORIGINS` to the exact HTTPS web-dashboard origin and
