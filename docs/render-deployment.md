@@ -13,6 +13,10 @@ The API Dockerfile health check uses `/health`. The website is built from
 `frontend/` and is configured to use the API's public URL.
 The API image includes Tesseract OCR for screenshot text extraction. Deep image
 embeddings are optional and are not installed in the standard Render image.
+The image also includes Java and Android SDK Build Tools for APK signature
+checks. Reference coverage is limited to the curated signer data in the
+repository; an unmatched APK is reported as unknown, not automatically fake or
+safe.
 
 ## 2. Configure the API
 

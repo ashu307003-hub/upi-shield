@@ -833,7 +833,8 @@ export default function Detail() {
                 </h2>
                 <p className="section-description">
                   We look at the page, how it behaves, and its website
-                  address. A risk score is a warning, not proof of a scam.
+                  address. A risk score is a warning, not proof of a scam;
+                  a low score does not verify that a website is genuine.
                 </p>
               </div>
 

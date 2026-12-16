@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
-from backend.crawler.app_inspector import inspect_apk
+from backend.crawler.app_inspector import _AndroidTools, inspect_apk
 from backend.crawler.capture import (
     _block_websocket,
     capture,
@@ -135,6 +135,16 @@ class CaptureHardeningTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ApkInspectionHardeningTests(unittest.TestCase):
+    def setUp(self):
+        self.android_tools_patcher = patch(
+            "backend.crawler.app_inspector._find_android_tools",
+            return_value=_AndroidTools(None, None, None),
+        )
+        self.android_tools_patcher.start()
+
+    def tearDown(self):
+        self.android_tools_patcher.stop()
+
     def _write_apk(self, directory: Path, entries: dict[str, bytes]) -> Path:
         apk = directory / "test.apk"
         with zipfile.ZipFile(apk, "w", zipfile.ZIP_DEFLATED) as archive:
@@ -142,7 +152,7 @@ class ApkInspectionHardeningTests(unittest.TestCase):
                 archive.writestr(name, content)
         return apk
 
-    def test_valid_signed_apk_is_accepted(self):
+    def test_apk_structure_is_reported_without_claiming_authenticity(self):
         with TemporaryDirectory(dir=".") as directory:
             apk = self._write_apk(
                 Path(directory),
@@ -156,8 +166,12 @@ class ApkInspectionHardeningTests(unittest.TestCase):
             result = inspect_apk(apk)
             self.assertTrue(result["has_manifest"])
             self.assertEqual(result["dex_files"], 1)
+            self.assertTrue(result["signature_markers_present"])
+            self.assertEqual(result["signature_verification"], "not_performed")
+            self.assertEqual(result["publisher_verification"], "unknown")
+            self.assertEqual(result["authenticity_status"], "unknown")
 
-    def test_v2_signature_block_marker_is_accepted(self):
+    def test_signature_marker_does_not_verify_apk_authenticity(self):
         with TemporaryDirectory(dir=".") as directory:
             apk = self._write_apk(
                 Path(directory),
@@ -169,6 +183,8 @@ class ApkInspectionHardeningTests(unittest.TestCase):
             result = inspect_apk(apk)
 
             self.assertTrue(result["has_manifest"])
+            self.assertTrue(result["signature_markers_present"])
+            self.assertEqual(result["authenticity_status"], "unknown")
 
     def test_plain_text_rejected_as_non_zip(self):
         with TemporaryDirectory(dir=".") as directory:
@@ -177,14 +193,17 @@ class ApkInspectionHardeningTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "not a valid ZIP"):
                 inspect_apk(apk)
 
-    def test_zip_without_apk_signature_markers_is_rejected(self):
+    def test_apk_without_signature_markers_is_reported_as_unverified(self):
         with TemporaryDirectory(dir=".") as directory:
             apk = self._write_apk(
                 Path(directory),
                 {"AndroidManifest.xml": b"manifest", "classes.dex": b"dex"},
             )
-            with self.assertRaisesRegex(ValueError, "signature markers"):
-                inspect_apk(apk)
+            result = inspect_apk(apk)
+
+            self.assertFalse(result["signature_markers_present"])
+            self.assertEqual(result["signature_verification"], "not_performed")
+            self.assertEqual(result["authenticity_status"], "unknown")
 
     def test_missing_manifest_is_rejected(self):
         with TemporaryDirectory(dir=".") as directory:

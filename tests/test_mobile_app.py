@@ -3,7 +3,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from backend.main import check_mobile_qr, mobile_capture_and_detect, mobile_login
-from backend.models import AuthCredentials, CaptureRequest, QrCheckRequest
+from backend.models import CaptureRequest, LoginCredentials, QrCheckRequest
 
 
 class MobileAppTests(unittest.IsolatedAsyncioTestCase):
@@ -150,10 +150,9 @@ class MobileAppTests(unittest.IsolatedAsyncioTestCase):
             "totp_secret": "JBSWY3DPEHPK3PXP",
             "otpauth_uri": "otpauth://totp/UPI%20Shield",
         }
-        credentials = AuthCredentials(
+        credentials = LoginCredentials(
             email="analyst@example.com",
             password="long-password-123",
-            account_type="professional",
         )
         with (
             patch(

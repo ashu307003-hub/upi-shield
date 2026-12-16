@@ -217,7 +217,7 @@ export default function Home() {
       setCaptureMessage(
         `Check complete: ${verdictLabel(p.verdict)} · risk score ${(
           Number(p.score) * 100
-        ).toFixed(0)} / 100 · check #${p.id}`
+        ).toFixed(0)} / 100 · check #${p.id}. This risk result does not verify that the website is genuine.`
       );
 
       setUrl("");
@@ -256,7 +256,7 @@ export default function Home() {
       setAnalysisMessage(
         `Screenshot checked: ${verdictLabel(p.verdict)} · risk score ${(
           Number(p.score) * 100
-        ).toFixed(0)} / 100 · check #${p.id}`
+        ).toFixed(0)} / 100 · check #${p.id}. A screenshot cannot prove the live website is genuine.`
       );
 
       load();
@@ -291,11 +291,20 @@ export default function Home() {
         filename: string;
         dex_files: number;
         native_libraries: number;
-        suspicious_permission_markers?: string[];
+        package_name: string | null;
+        authenticity_status: "verified_match" | "unknown";
+        signature_verification: "verified" | "failed" | "not_performed";
+        publisher_verification: "verified" | "unknown";
+        reference_match: boolean;
+        reference_app_name: string | null;
+        verification_limitations: string[];
       }>(form);
 
+      const verificationSummary = p.reference_match
+        ? `Trusted reference match: ${p.reference_app_name} (${p.package_name}).`
+        : `No trusted app match was confirmed. Signature check: ${p.signature_verification}.`;
       setAnalysisMessage(
-        `App file checked: ${p.filename}. Found ${p.dex_files} code files, ${p.native_libraries} additional components, and ${p.suspicious_permission_markers?.length ?? 0} permission warnings.`
+        `App file structure checked: ${p.filename} (${p.dex_files} code files, ${p.native_libraries} native libraries). ${verificationSummary} ${p.verification_limitations.join(" ")}`
       );
     } catch (e) {
       setAnalysisMessage(
@@ -1145,8 +1154,10 @@ export default function Home() {
         </h2>
 
         <p>
-          We check basic file details and warning signs. The app is not
-          installed or opened.
+          When Android SDK Build Tools and Java are available, we verify the APK
+          signature and compare its package and signer with curated references.
+          A reference match does not prove the app is safe. We do not analyze
+          permissions, scan for malware, or run the app.
         </p>
 
         <form
@@ -1186,7 +1197,8 @@ export default function Home() {
           </span>
           <p className="profile-muted">
             A higher risk score means more warning signs were found. It is not
-            proof that a website is a scam.
+            proof that a website is a scam, and a low score does not verify
+            that a website is genuine.
           </p>
         </div>
 

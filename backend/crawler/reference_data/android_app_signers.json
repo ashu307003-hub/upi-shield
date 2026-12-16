@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "updated_on": "2026-12-16",
+  "coverage": "One Google Pay India reference APK extracted from a user-reported Google Play installation and statically verified with Android SDK Build-Tools 37.0.0.",
+  "caveat": "This user-provided reference is not an exhaustive or publisher-maintained registry. A package-and-signer match verifies correspondence to this reference only; it does not prove that the app is safe. Unknown does not mean fake.",
+  "apps": [
+    {
+      "package_name": "com.google.android.apps.nbu.paisa.user",
+      "name": "Google Pay",
+      "reference_version_code": "3794013",
+      "reference_version_name": "360.1.1 (armeabi-v7a_release_flutter)",
+      "signer_sha256_digests": [
+        "c17b8e3e427bfcd99cc65ec24ff53ae917424292d723615b74636468e3223c0b",
+        "ce738b164e974bc40d4605a59ff7aec1bcfca8c3a9b01e2333a6c73be5802e59"
+      ],
+      "reference_source": "Base APK extracted from the project owner's Play-installed copy; package name and signer certificates were checked locally with Android SDK Build-Tools 37.0.0."
+    }
+  ]
+}

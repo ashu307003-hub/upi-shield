@@ -276,6 +276,12 @@ Registration is open to anyone who can reach the application, so deploy behind
 HTTPS, set `FRONTEND_ORIGINS` to the exact frontend origin, and add an invitation
 or organization policy before exposing it publicly.
 
+## Black-box test plan
+
+See [the black-box test plan](./docs/BLACK_BOX_TEST_PLAN.md) for user-facing
+test cases, setup, expected results, and safe execution guidance for the web
+dashboard, Android app, and browser extension.
+
 ## Safe end-to-end demo
 
 The repository includes a synthetic local training page at:
@@ -333,7 +339,10 @@ evidence is served as a download rather than executable page content.
 - `POST /captures` — authorized capture + scoring
 - `POST /analyze-upload` — screenshot-only analyst analysis
 - `POST /discover` — authorized discovery queue ingestion
-- `POST /apps/inspect` — safe static APK metadata inspection
+- `POST /apps/inspect` — static APK structure and, when Android SDK Build Tools
+  and Java are available, cryptographic signature checks against curated
+  package/signer references. A match does not establish app safety; permissions
+  and runtime behavior are not analyzed.
 - `GET /graph` — Neo4j/fallback graph projection
 - `POST /graph/observations` — infrastructure observation ingestion
 - `GET /evaluation` — labelled precision/recall/F1/FPR
@@ -346,6 +355,14 @@ evidence is served as a download rather than executable page content.
 `analyst_report`). Custom labels are supported; surrounding whitespace is
 trimmed and control characters are rejected. The `urls` must still be within
 the configured `CRAWL_ALLOWLIST`.
+
+APK signer verification uses `aapt` and `apksigner.jar` from the Android SDK
+Build Tools, plus Java. Set `ANDROID_SDK_ROOT` (or `ANDROID_HOME`) if the SDK is
+not in the standard location. Without these tools the API reports verification
+as not performed. The Google Pay reference is based on one user-provided,
+Play-installed APK copy, not a publisher-maintained registry; an unmatched APK
+is unknown, not automatically fake. A matching signature does not establish
+that the app is safe.
 
 ## Risk model
 
