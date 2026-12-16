@@ -43,7 +43,12 @@ from backend.db import (
     close_connections,
     save_detection,
 )
-from backend.main import _save_detection_with_storage, app, client_ip_address
+from backend.main import (
+    _save_detection_with_storage,
+    analyst_response,
+    app,
+    client_ip_address,
+)
 from backend.models import (
     AuthCredentials,
     LoginCredentials,
@@ -521,7 +526,7 @@ class DetectionOwnershipTests(unittest.TestCase):
         admin = SimpleNamespace(id=99, email="admin@example.com")
         settings = SimpleNamespace(
             admin_api_key="",
-            admin_emails="admin@example.com",
+            admin_email="admin@example.com",
         )
         with (
             patch("backend.main.session_factory", self.session_factory),
@@ -562,7 +567,7 @@ class DetectionOwnershipTests(unittest.TestCase):
                 "backend.main.get_settings",
                 return_value=SimpleNamespace(
                     admin_api_key="",
-                    admin_emails="admin@example.com",
+                    admin_email="admin@example.com",
                 ),
             ),
             patch(
@@ -596,7 +601,7 @@ class DetectionOwnershipTests(unittest.TestCase):
                 "backend.main.get_settings",
                 return_value=SimpleNamespace(
                     admin_api_key="",
-                    admin_emails="admin@example.com",
+                    admin_email="admin@example.com",
                 ),
             ),
             patch(
@@ -761,7 +766,7 @@ class DetectionOwnershipTests(unittest.TestCase):
         )
         settings = SimpleNamespace(
             admin_api_key="",
-            admin_emails="admin@example.com",
+            admin_email="admin@example.com",
         )
         with (
             patch("backend.main.session_factory", self.session_factory),
@@ -1941,17 +1946,46 @@ class AuthenticationRouteTests(unittest.TestCase):
         )
 
     def test_admin_endpoints_reject_non_allowlisted_users(self):
-        user = SimpleNamespace(email="analyst@example.com")
+        user = SimpleNamespace(email="another.member@gmail.com")
         with (
             patch("backend.main.get_current_user", new_callable=AsyncMock, return_value=user),
             patch(
                 "backend.main.get_settings",
-                return_value=SimpleNamespace(admin_emails="admin@example.com"),
+                return_value=SimpleNamespace(
+                    admin_api_key="test-api-key",
+                    admin_email="upisheild03@gmail.com",
+                ),
             ),
         ):
-            response = self.client.get("/admin/overview")
+            response = self.client.get(
+                "/admin/overview",
+                headers={"x-api-key": "test-api-key"},
+            )
 
         self.assertEqual(response.status_code, 403)
+
+    def test_only_the_single_configured_email_is_marked_admin(self):
+        settings = SimpleNamespace(
+            admin_email="upisheild03@gmail.com",
+            admin_emails="another.member@gmail.com",
+        )
+        owner = SimpleNamespace(
+            id=1,
+            email="UPISHEILD03@GMAIL.COM",
+            full_name="UPI Shield Admin",
+        )
+        other_user = SimpleNamespace(
+            id=2,
+            email="another.member@gmail.com",
+            full_name="Analyst",
+        )
+
+        with patch("backend.main.get_settings", return_value=settings):
+            owner_response = analyst_response(owner)
+            other_response = analyst_response(other_user)
+
+        self.assertTrue(owner_response["is_admin"])
+        self.assertFalse(other_response["is_admin"])
 
     def test_health_reports_database_outage_as_degraded(self):
         with (

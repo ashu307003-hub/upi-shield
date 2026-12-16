@@ -29,7 +29,7 @@ class Settings(BaseSettings):
     google_drive_folder_id: str = Field(default="", repr=False)
     report_from_email: str = "alerts@example.com"
     admin_api_key: str = ""
-    admin_emails: str = ""
+    admin_email: str = "upisheild03@gmail.com"
     frontend_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
     browser_extension_origins: str = ""
     activity_retention_days: int = Field(default=180, gt=0)

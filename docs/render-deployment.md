@@ -23,7 +23,8 @@ Set these environment variables in the `upi-shield-api` service:
 - `EMAIL_PROVIDER`: `gmail_api` on Render Free
 - `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN`: Google OAuth credentials (keep them secret)
 - `REPORT_FROM_EMAIL`: Gmail address authorized for sending
-- `ADMIN_EMAILS`: comma-separated verified admin addresses
+- `ADMIN_EMAIL`: the single email address allowed to use admin tools; defaults
+  to `upisheild03@gmail.com`
 
 Enable the Gmail API in Google Cloud, configure the OAuth consent screen, and
 create a Web application OAuth client with

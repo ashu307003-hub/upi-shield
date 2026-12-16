@@ -34,8 +34,8 @@ services:
         sync: false
       - key: REPORT_FROM_EMAIL
         sync: false
-      - key: ADMIN_EMAILS
-        sync: false
+      - key: ADMIN_EMAIL
+        value: upisheild03@gmail.com
       - key: CRAWL_ALLOWLIST
         value: 127.0.0.1,localhost
 

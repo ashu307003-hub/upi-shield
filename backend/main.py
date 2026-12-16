@@ -501,12 +501,10 @@ def _client_type_from_request(request: Request) -> str:
 
 
 def _is_admin_user(user: AnalystUser) -> bool:
-    admins = {
-        email.strip().lower()
-        for email in get_settings().admin_emails.split(",")
-        if email.strip()
-    }
-    return user.email.lower() in admins
+    return (
+        user.email.strip().casefold()
+        == get_settings().admin_email.strip().casefold()
+    )
 
 
 def _detection_owner_filter(user: AnalystUser | None) -> int | None:
@@ -564,16 +562,11 @@ def set_session_cookie(response: Response, request: Request, token: str) -> None
 
 
 def analyst_response(user) -> dict:
-    admin_emails = {
-        email.strip().lower()
-        for email in get_settings().admin_emails.split(",")
-        if email.strip()
-    }
     return {
         "id": user.id,
         "email": user.email,
         "full_name": user.full_name,
-        "is_admin": user.email.lower() in admin_emails,
+        "is_admin": _is_admin_user(user),
         "mobile_number": getattr(user, "mobile_number", ""),
         "account_type": getattr(user, "account_type", "professional"),
         "academic_session": getattr(user, "academic_session", ""),
@@ -1368,12 +1361,7 @@ async def record_page_visit(
 
 async def require_admin(request: Request) -> AnalystUser:
     user = await get_current_user(request)
-    admins = {
-        email.strip().lower()
-        for email in get_settings().admin_emails.split(",")
-        if email.strip()
-    }
-    if user.email.lower() not in admins:
+    if not _is_admin_user(user):
         raise HTTPException(status_code=403, detail="Admin access is required")
     return user
 
