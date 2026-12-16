@@ -58,7 +58,7 @@ from .auth import (
     send_email,
     verify_analyst_email,
 )
-from .config import allowed_target, get_settings
+from .config import ADMIN_EMAIL, allowed_target, get_settings
 from .crawler.capture import capture, close_capture_browser
 from .crawler.app_inspector import inspect_apk
 from .drive_storage import (
@@ -501,10 +501,7 @@ def _client_type_from_request(request: Request) -> str:
 
 
 def _is_admin_user(user: AnalystUser) -> bool:
-    return (
-        user.email.strip().casefold()
-        == get_settings().admin_email.strip().casefold()
-    )
+    return user.email.strip().casefold() == ADMIN_EMAIL.casefold()
 
 
 def _detection_owner_filter(user: AnalystUser | None) -> int | None:

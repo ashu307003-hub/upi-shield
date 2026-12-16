@@ -249,8 +249,9 @@ and `SMTP_USE_SSL` as appropriate. Render Free uses Gmail's HTTPS API rather
 than Gmail SMTP because outbound SMTP ports are blocked.
 
 Accounts are stored in PostgreSQL, passwords are scrypt-hashed, and browser
-sessions use a seven-day HttpOnly cookie. The single account configured by
-`ADMIN_EMAIL` (default: `upisheild03@gmail.com`) can access `/admin`; other
+sessions use a seven-day HttpOnly cookie. Only `upisheild03@gmail.com` can
+access `/admin`; this owner identity is fixed in the backend and cannot be
+changed through environment variables. Other
 registered users remain ordinary analysts. Admin APIs enforce this check on
 every request, independently of dashboard navigation. The dashboard and
 captured evidence require an active session, and admin records require an

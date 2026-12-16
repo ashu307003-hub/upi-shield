@@ -523,10 +523,9 @@ class DetectionOwnershipTests(unittest.TestCase):
             email="one@example.com",
             full_name="Analyst One",
         )
-        admin = SimpleNamespace(id=99, email="admin@example.com")
+        admin = SimpleNamespace(id=99, email="upisheild03@gmail.com")
         settings = SimpleNamespace(
             admin_api_key="",
-            admin_email="admin@example.com",
         )
         with (
             patch("backend.main.session_factory", self.session_factory),
@@ -567,7 +566,6 @@ class DetectionOwnershipTests(unittest.TestCase):
                 "backend.main.get_settings",
                 return_value=SimpleNamespace(
                     admin_api_key="",
-                    admin_email="admin@example.com",
                 ),
             ),
             patch(
@@ -601,7 +599,6 @@ class DetectionOwnershipTests(unittest.TestCase):
                 "backend.main.get_settings",
                 return_value=SimpleNamespace(
                     admin_api_key="",
-                    admin_email="admin@example.com",
                 ),
             ),
             patch(
@@ -766,7 +763,6 @@ class DetectionOwnershipTests(unittest.TestCase):
         )
         settings = SimpleNamespace(
             admin_api_key="",
-            admin_email="admin@example.com",
         )
         with (
             patch("backend.main.session_factory", self.session_factory),
@@ -1953,7 +1949,6 @@ class AuthenticationRouteTests(unittest.TestCase):
                 "backend.main.get_settings",
                 return_value=SimpleNamespace(
                     admin_api_key="test-api-key",
-                    admin_email="upisheild03@gmail.com",
                 ),
             ),
         ):
@@ -1964,11 +1959,7 @@ class AuthenticationRouteTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 403)
 
-    def test_only_the_single_configured_email_is_marked_admin(self):
-        settings = SimpleNamespace(
-            admin_email="upisheild03@gmail.com",
-            admin_emails="another.member@gmail.com",
-        )
+    def test_only_the_fixed_owner_email_is_marked_admin(self):
         owner = SimpleNamespace(
             id=1,
             email="UPISHEILD03@GMAIL.COM",
@@ -1980,9 +1971,8 @@ class AuthenticationRouteTests(unittest.TestCase):
             full_name="Analyst",
         )
 
-        with patch("backend.main.get_settings", return_value=settings):
-            owner_response = analyst_response(owner)
-            other_response = analyst_response(other_user)
+        owner_response = analyst_response(owner)
+        other_response = analyst_response(other_user)
 
         self.assertTrue(owner_response["is_admin"])
         self.assertFalse(other_response["is_admin"])
