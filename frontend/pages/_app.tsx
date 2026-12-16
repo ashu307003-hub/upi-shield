@@ -27,9 +27,13 @@ export default function App({ Component, pageProps }: AppProps) {
   const [checkAttempt, setCheckAttempt] = useState(0);
   const router = useRouter();
   const isLoginPage = router.pathname === "/login";
+  const isAdminLoginPage = router.pathname === "/admin/login";
+  const isSignInPage = isLoginPage || isAdminLoginPage;
+  const isAdminRoute =
+    router.pathname === "/admin" || router.pathname.startsWith("/admin/");
   const isPasswordResetPage = router.pathname === "/reset-password";
   const isPublicPage =
-    isLoginPage ||
+    isSignInPage ||
     isPasswordResetPage ||
     router.pathname === "/terms" ||
     router.pathname === "/privacy";
@@ -73,8 +77,10 @@ export default function App({ Component, pageProps }: AppProps) {
             pathname: "/login",
             query: { next: router.asPath },
           });
-        } else if (analyst && isLoginPage) {
-          void router.replace("/");
+        } else if (analyst && isSignInPage) {
+          void router.replace(analyst.is_admin ? "/admin" : "/");
+        } else if (analyst?.is_admin && !isAdminRoute && !isPublicPage) {
+          void router.replace("/admin");
         }
       })
       .catch((error: unknown) => {
@@ -90,7 +96,7 @@ export default function App({ Component, pageProps }: AppProps) {
     return () => {
       active = false;
     };
-  }, [checkAttempt, isLoginPage, isPublicPage, router]);
+  }, [checkAttempt, isAdminRoute, isPublicPage, isSignInPage, router]);
 
   function updateUser(nextUser: Analyst | null) {
     setUser(nextUser);
@@ -103,7 +109,7 @@ export default function App({ Component, pageProps }: AppProps) {
       await authApi.logout();
       setUser(null);
       setAuthStatus("anonymous");
-      await router.replace("/login");
+      await router.replace(user?.is_admin ? "/admin/login" : "/login");
     } catch (error) {
       window.alert(
         error instanceof Error
@@ -171,7 +177,7 @@ export default function App({ Component, pageProps }: AppProps) {
     return <LoadingScreen message="Redirecting to sign in…" />;
   }
 
-  if (isLoginPage) {
+  if (isSignInPage) {
     return <LoadingScreen message="Opening your account…" />;
   }
 
@@ -197,6 +203,7 @@ export default function App({ Component, pageProps }: AppProps) {
     .slice(0, 2)
     .map((part) => part[0].toUpperCase())
     .join("");
+  const isAdminPortal = user.is_admin && router.pathname === "/admin";
 
   return (
     <AuthProvider
@@ -233,33 +240,43 @@ export default function App({ Component, pageProps }: AppProps) {
           >
             {sidebarOpen ? "‹" : "›"}
           </button>
-          <div className="workspace-label">MAIN MENU</div>
+          <div className="workspace-label">
+            {isAdminPortal ? "ADMIN PORTAL" : "USER PORTAL"}
+          </div>
           <nav className="nav-list">
-            <Link
-              href="/"
-              className={`nav-item ${router.pathname === "/" ? "active" : ""}`}
-            >
-              Website checks
-            </Link>
-            <Link
-              href="/graph"
-              className={`nav-item ${router.pathname === "/graph" ? "active" : ""}`}
-            >
-              Website connections
-            </Link>
-            <Link
-              href="/profile"
-              className={`nav-item ${router.pathname === "/profile" ? "active" : ""}`}
-            >
-              My profile
-            </Link>
-            {user.is_admin && (
+            {isAdminPortal ? (
               <Link
                 href="/admin"
-                className={`nav-item ${router.pathname === "/admin" ? "active" : ""}`}
+                className="nav-item active"
               >
-                Admin tools
+                Admin overview
               </Link>
+            ) : (
+              <>
+                <Link
+                  href="/"
+                  className={`nav-item ${router.pathname === "/" ? "active" : ""}`}
+                >
+                  Website checks
+                </Link>
+                <Link
+                  href="/graph"
+                  className={`nav-item ${router.pathname === "/graph" ? "active" : ""}`}
+                >
+                  Website connections
+                </Link>
+                <Link
+                  href="/profile"
+                  className={`nav-item ${router.pathname === "/profile" ? "active" : ""}`}
+                >
+                  My profile
+                </Link>
+                {user.is_admin && (
+                  <Link href="/admin" className="nav-item">
+                    Admin portal
+                  </Link>
+                )}
+              </>
             )}
           </nav>
           <div className="sidebar-bottom">

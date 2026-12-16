@@ -1083,8 +1083,32 @@ async def resend_verification(
 async def login(
     credentials: LoginCredentials,
     request: Request,
-) -> Response:
+) -> dict:
     require_frontend_origin(request)
+    return await _start_password_login(credentials, request, "web")
+
+
+@app.post("/auth/admin/login")
+async def admin_login(
+    credentials: LoginCredentials,
+    request: Request,
+) -> dict:
+    require_frontend_origin(request)
+    return await _start_password_login(
+        credentials,
+        request,
+        "web",
+        admin_only=True,
+    )
+
+
+async def _start_password_login(
+    credentials: LoginCredentials,
+    request: Request,
+    client_type: str,
+    *,
+    admin_only: bool = False,
+) -> dict:
     await enforce_auth_rate_limit(
         request,
         "login",
@@ -1108,8 +1132,13 @@ async def login(
             status_code=401,
             detail="Invalid email or mobile number, or password",
         )
+    if admin_only and not _is_admin_user(user):
+        raise HTTPException(
+            status_code=403,
+            detail="This account is not permitted to access the admin portal",
+        )
     try:
-        return await begin_mfa_challenge(user, "web")
+        return await begin_mfa_challenge(user, client_type)
     except RuntimeError as error:
         raise HTTPException(
             status_code=503,

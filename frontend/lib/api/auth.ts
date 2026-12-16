@@ -38,15 +38,22 @@ export const authApi = {
       body: JSON.stringify({ token }),
     }),
 
-  login: (identifier: string, password: string) =>
-    apiRequest<AuthResponse>("/auth/login", {
-      method: "POST",
-      credentials: "include",
-      body: JSON.stringify({
-        identifier,
-        password,
-      }),
-    }),
+  login: (
+    identifier: string,
+    password: string,
+    portal: "admin" | "user" = "user",
+  ) =>
+    apiRequest<AuthResponse>(
+      portal === "admin" ? "/auth/admin/login" : "/auth/login",
+      {
+        method: "POST",
+        credentials: "include",
+        body: JSON.stringify({
+          identifier,
+          password,
+        }),
+      },
+    ),
 
   completeMfa: (challengeToken: string, code: string) =>
     apiRequest<MfaCompletionResponse>("/auth/mfa/complete", {

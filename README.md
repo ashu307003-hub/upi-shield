@@ -258,6 +258,14 @@ captured evidence require an active session, and admin records require an
 allowlisted session. Page-view analytics store aggregate route counts only;
 they do not persist visitor IP addresses, cookies, or identifiers.
 
+Users sign in at `/login`; the owner signs in at `/admin/login`. The admin
+login endpoint rejects non-owner accounts before starting MFA, and the owner
+account is routed to the admin portal. Other accounts use the analyst
+workspace. Sign-in currently uses an authenticator-app code after the password.
+SMS OTP delivery is not enabled because no SMS provider is configured; do not
+expect a code to be sent to a mobile number until a provider and its credentials
+are configured.
+
 Registration and sign-in require an account type: student or working
 professional. Student profiles include their institution, academic session,
 department, course, year of study, and a required PNG, JPEG, or PDF student ID

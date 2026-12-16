@@ -1959,6 +1959,70 @@ class AuthenticationRouteTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 403)
 
+    def test_admin_login_rejects_other_accounts_before_mfa(self):
+        user = SimpleNamespace(email="another.member@gmail.com")
+        with (
+            patch(
+                "backend.main.enforce_auth_rate_limit",
+                new_callable=AsyncMock,
+            ),
+            patch(
+                "backend.main.authenticate_analyst",
+                new_callable=AsyncMock,
+                return_value=user,
+            ),
+            patch(
+                "backend.main.begin_mfa_challenge",
+                new_callable=AsyncMock,
+            ) as begin_mfa,
+        ):
+            response = self.client.post(
+                "/auth/admin/login",
+                headers={"Origin": "http://localhost:3000"},
+                json={
+                    "identifier": "another.member@gmail.com",
+                    "password": "a-strong-password",
+                },
+            )
+
+        self.assertEqual(response.status_code, 403)
+        begin_mfa.assert_not_awaited()
+
+    def test_owner_can_start_admin_portal_mfa_flow(self):
+        owner = SimpleNamespace(email="upisheild03@gmail.com")
+        challenge = {
+            "mfa_required": True,
+            "challenge_token": "challenge-token",
+        }
+        with (
+            patch(
+                "backend.main.enforce_auth_rate_limit",
+                new_callable=AsyncMock,
+            ),
+            patch(
+                "backend.main.authenticate_analyst",
+                new_callable=AsyncMock,
+                return_value=owner,
+            ),
+            patch(
+                "backend.main.begin_mfa_challenge",
+                new_callable=AsyncMock,
+                return_value=challenge,
+            ) as begin_mfa,
+        ):
+            response = self.client.post(
+                "/auth/admin/login",
+                headers={"Origin": "http://localhost:3000"},
+                json={
+                    "identifier": "upisheild03@gmail.com",
+                    "password": "a-strong-password",
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), challenge)
+        begin_mfa.assert_awaited_once_with(owner, "web")
+
     def test_only_the_fixed_owner_email_is_marked_admin(self):
         owner = SimpleNamespace(
             id=1,
