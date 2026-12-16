@@ -9,11 +9,9 @@ import time
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from email.utils import formataddr
-from smtplib import SMTP, SMTP_SSL
+from smtplib import SMTP, SMTP_SSL, SMTPException
 
 import httpx
-import pyotp
-from cryptography.fernet import Fernet, InvalidToken
 from sqlalchemy import delete, select, text, update
 
 from .config import get_settings
@@ -23,7 +21,6 @@ from .db import (
     AnalystUser,
     EmailVerificationToken,
     MFAChallenge,
-    MFARecoveryCode,
     PasswordResetToken,
     session_factory,
 )
@@ -36,8 +33,6 @@ SESSION_TTL = timedelta(days=7)
 VERIFICATION_TTL = timedelta(hours=24)
 PASSWORD_RESET_TTL = timedelta(minutes=30)
 MFA_CHALLENGE_TTL = timedelta(minutes=5)
-MFA_ACKNOWLEDGEMENT_TTL = timedelta(minutes=10)
-MFA_ISSUER = "UPI Shield"
 PASSWORD_SCRYPT_N = 2**14
 _last_activity_cleanup = 0.0
 _activity_cleanup_lock = asyncio.Lock()
@@ -78,32 +73,6 @@ def _hash_session_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
-def _mfa_fernet() -> Fernet:
-    key = get_settings().mfa_encryption_key
-    if len(key) < 32:
-        raise RuntimeError("MFA_ENCRYPTION_KEY must be at least 32 characters")
-    derived_key = base64.urlsafe_b64encode(
-        hashlib.sha256(key.encode("utf-8")).digest()
-    )
-    return Fernet(derived_key)
-
-
-def _encrypt_mfa_secret(secret: str) -> str:
-    return _mfa_fernet().encrypt(secret.encode("utf-8")).decode("ascii")
-
-
-def _decrypt_mfa_secret(secret: str) -> str:
-    try:
-        return _mfa_fernet().decrypt(secret.encode("ascii")).decode("utf-8")
-    except (InvalidToken, UnicodeDecodeError, ValueError) as error:
-        raise RuntimeError("Stored MFA secret could not be decrypted") from error
-
-
-def _recovery_code_hash(code: str) -> str:
-    normalized = code.replace("-", "").replace(" ", "").upper()
-    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
-
-
 def _rate_limit_key(scope: str, identity: str) -> str:
     secret = get_settings().mfa_encryption_key
     if len(secret) < 32:
@@ -111,6 +80,14 @@ def _rate_limit_key(scope: str, identity: str) -> str:
     key = hashlib.sha256(secret.encode("utf-8")).digest()
     payload = f"{scope}\0{identity.strip().lower()}".encode("utf-8")
     return hmac.new(key, payload, hashlib.sha256).hexdigest()
+
+
+def _email_mfa_code_hash(challenge_token_hash: str, code: str) -> str:
+    secret = get_settings().mfa_encryption_key
+    if len(secret) < 32:
+        raise RuntimeError("MFA_ENCRYPTION_KEY must be at least 32 characters")
+    payload = f"{challenge_token_hash}\0{code}".encode("utf-8")
+    return hmac.new(secret.encode("utf-8"), payload, hashlib.sha256).hexdigest()
 
 
 async def consume_auth_rate_limit(
@@ -168,14 +145,10 @@ async def consume_auth_rate_limit(
 
 async def begin_mfa_challenge(user: AnalystUser, client_type: str) -> dict:
     token = secrets.token_urlsafe(40)
+    token_hash = _hash_session_token(token)
+    code = f"{secrets.randbelow(1_000_000):06d}"
     now = datetime.now(timezone.utc)
-    encrypted_secret = getattr(user, "mfa_secret_encrypted", None)
-    purpose = "login"
-    secret = None
-    if not encrypted_secret:
-        purpose = "setup"
-        secret = pyotp.random_base32()
-        encrypted_secret = _encrypt_mfa_secret(secret)
+    purpose = "email_login"
 
     async with session_factory() as session:
         await session.execute(
@@ -190,26 +163,34 @@ async def begin_mfa_challenge(user: AnalystUser, client_type: str) -> dict:
         )
         session.add(
             MFAChallenge(
-                token_hash=_hash_session_token(token),
+                token_hash=token_hash,
                 user_id=user.id,
                 purpose=purpose,
                 client_type=client_type,
-                encrypted_secret=encrypted_secret if purpose == "setup" else None,
+                code_hash=_email_mfa_code_hash(token_hash, code),
                 expires_at=now + MFA_CHALLENGE_TTL,
             )
         )
         await session.commit()
 
-    if purpose == "setup":
-        return {
-            "mfa_setup_required": True,
-            "challenge_token": token,
-            "totp_secret": secret,
-            "otpauth_uri": pyotp.TOTP(secret).provisioning_uri(
-                name=user.email,
-                issuer_name=MFA_ISSUER,
+    try:
+        await send_email(
+            user.email,
+            "Your UPI Shield sign-in code",
+            (
+                f"Your sign-in code is {code}.\n\n"
+                "It expires in five minutes. Do not share this code with anyone. "
+                "If you did not try to sign in, you can ignore this email."
             ),
-        }
+        )
+    except (RuntimeError, OSError, SMTPException) as error:
+        async with session_factory() as session:
+            await session.execute(
+                delete(MFAChallenge).where(MFAChallenge.token_hash == token_hash)
+            )
+            await session.commit()
+        raise RuntimeError("Could not send the email sign-in code") from error
+
     return {"mfa_required": True, "challenge_token": token}
 
 
@@ -225,12 +206,16 @@ async def complete_mfa_challenge(
     code: str,
     client_type: str,
 ) -> dict | None:
+    if len(code) != 6 or not code.isascii() or not code.isdigit():
+        return None
+
     now = datetime.now(timezone.utc)
+    token_hash = _hash_session_token(token)
     async with session_factory() as session:
         result = await session.execute(
             select(MFAChallenge)
             .where(
-                MFAChallenge.token_hash == _hash_session_token(token),
+                MFAChallenge.token_hash == token_hash,
                 MFAChallenge.used_at.is_(None),
             )
             .with_for_update()
@@ -241,6 +226,8 @@ async def complete_mfa_challenge(
             or challenge.client_type != client_type
             or _challenge_is_expired(challenge, now)
         ):
+            return None
+        if challenge.purpose != "email_login" or not challenge.code_hash:
             return None
 
         user_result = await session.execute(
@@ -252,112 +239,18 @@ async def complete_mfa_challenge(
         if user is None:
             return None
 
-        recovery_code_used = None
-        if challenge.purpose == "setup":
-            if not challenge.encrypted_secret or user.mfa_secret_encrypted:
-                return None
-            secret = _decrypt_mfa_secret(challenge.encrypted_secret)
-        elif challenge.purpose == "login":
-            encrypted_secret = getattr(user, "mfa_secret_encrypted", None)
-            if not encrypted_secret:
-                return None
-            secret = _decrypt_mfa_secret(encrypted_secret)
-        else:
-            return None
-
-        verified = pyotp.TOTP(secret).verify(code, valid_window=1)
-        if not verified and challenge.purpose == "login":
-            result = await session.execute(
-                select(MFARecoveryCode)
-                .where(
-                    MFARecoveryCode.user_id == user.id,
-                    MFARecoveryCode.code_hash == _recovery_code_hash(code),
-                    MFARecoveryCode.used_at.is_(None),
-                )
-                .with_for_update()
-            )
-            recovery_code_used = result.scalar_one_or_none()
-            verified = recovery_code_used is not None
-        if not verified:
+        expected_code_hash = _email_mfa_code_hash(token_hash, code)
+        if not hmac.compare_digest(challenge.code_hash, expected_code_hash):
             return None
 
         challenge.used_at = now
-        if recovery_code_used is not None:
-            recovery_code_used.used_at = now
-
-        if challenge.purpose == "login":
-            await session.commit()
-            return {
-                "purpose": "login",
-                "client_type": challenge.client_type,
-                "user": user,
-            }
-
-        user.mfa_secret_encrypted = challenge.encrypted_secret
-        recovery_codes = []
-        for _ in range(10):
-            raw_code = secrets.token_hex(16).upper()
-            recovery_codes.append(
-                "-".join(
-                    raw_code[offset : offset + 8]
-                    for offset in range(0, len(raw_code), 8)
-                )
-            )
-        session.add_all(
-            MFARecoveryCode(
-                user_id=user.id,
-                code_hash=_recovery_code_hash(recovery_code),
-            )
-            for recovery_code in recovery_codes
-        )
-        acknowledgement_token = secrets.token_urlsafe(40)
-        session.add(
-            MFAChallenge(
-                token_hash=_hash_session_token(acknowledgement_token),
-                user_id=user.id,
-                purpose="acknowledge",
-                client_type=challenge.client_type,
-                expires_at=now + MFA_ACKNOWLEDGEMENT_TTL,
-            )
-        )
+        challenge.code_hash = None
         await session.commit()
         return {
-            "purpose": "setup",
-            "client_type": challenge.client_type,
+            "purpose": "login",
+            "client_type": client_type,
             "user": user,
-            "recovery_codes": recovery_codes,
-            "acknowledgement_token": acknowledgement_token,
         }
-
-
-async def confirm_mfa_enrollment(
-    token: str,
-    client_type: str,
-) -> dict | None:
-    now = datetime.now(timezone.utc)
-    async with session_factory() as session:
-        result = await session.execute(
-            select(MFAChallenge)
-            .where(
-                MFAChallenge.token_hash == _hash_session_token(token),
-                MFAChallenge.purpose == "acknowledge",
-                MFAChallenge.used_at.is_(None),
-            )
-            .with_for_update()
-        )
-        challenge = result.scalar_one_or_none()
-        if (
-            challenge is None
-            or challenge.client_type != client_type
-            or _challenge_is_expired(challenge, now)
-        ):
-            return None
-        user = await session.get(AnalystUser, challenge.user_id)
-        if user is None or not user.mfa_secret_encrypted:
-            return None
-        challenge.used_at = now
-        await session.commit()
-        return {"client_type": challenge.client_type, "user": user}
 
 
 def _send_email(to_email: str, subject: str, body: str) -> None:
@@ -835,7 +728,6 @@ async def find_analyst_by_session(token: str | None) -> AnalystUser | None:
             .where(
                 AnalystSession.token_hash == _hash_session_token(token),
                 AnalystSession.expires_at > now,
-                AnalystUser.mfa_secret_encrypted.is_not(None),
             )
         )
         return result.scalar_one_or_none()

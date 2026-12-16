@@ -39,9 +39,6 @@ export default function LoginPage({
   const [mfaChallenge, setMfaChallenge] =
     useState<MfaChallengeResponse | null>(null);
   const [mfaCode, setMfaCode] = useState("");
-  const [mfaRecoveryCodes, setMfaRecoveryCodes] = useState<string[]>([]);
-  const [mfaAcknowledgementToken, setMfaAcknowledgementToken] = useState("");
-  const [recoveryCodesSaved, setRecoveryCodesSaved] = useState(false);
 
   useEffect(() => {
     if (
@@ -116,7 +113,7 @@ export default function LoginPage({
       if (!result) {
         throw new Error("The sign-in response was incomplete.");
       }
-      if ("mfa_required" in result || "mfa_setup_required" in result) {
+      if ("mfa_required" in result) {
         setMfaChallenge(result);
         setMfaCode("");
         setPassword("");
@@ -155,8 +152,6 @@ export default function LoginPage({
 
   async function finishLogin(result: AuthenticatedResponse) {
     setMfaChallenge(null);
-    setMfaRecoveryCodes([]);
-    setMfaAcknowledgementToken("");
     if (isAdminPortal && !result.user.is_admin) {
       setError("This account is not permitted to access the admin portal.");
       return;
@@ -195,40 +190,12 @@ export default function LoginPage({
         mfaChallenge.challenge_token,
         mfaCode.trim()
       );
-      if ("setup_complete" in result) {
-        setMfaRecoveryCodes(result.recovery_codes);
-        setMfaAcknowledgementToken(result.acknowledgement_token);
-        setMfaChallenge(null);
-        setMfaCode("");
-        setRecoveryCodesSaved(false);
-        return;
-      }
       await finishLogin(result);
     } catch (mfaError: unknown) {
       setError(
         mfaError instanceof Error
           ? mfaError.message
           : "Could not verify your authentication code."
-      );
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function confirmMfaSetup() {
-    setError("");
-    setLoading(true);
-    try {
-      const result = await authApi.confirmMfa(mfaAcknowledgementToken);
-      setMfaRecoveryCodes([]);
-      setMfaAcknowledgementToken("");
-      setRecoveryCodesSaved(false);
-      await finishLogin(result);
-    } catch (mfaError: unknown) {
-      setError(
-        mfaError instanceof Error
-          ? mfaError.message
-          : "Could not finish multi-factor setup."
       );
     } finally {
       setLoading(false);
@@ -482,10 +449,8 @@ export default function LoginPage({
               </div>
             )}
             <div className="login-card-kicker">
-              {mfaRecoveryCodes.length
-                ? "SAVE YOUR RECOVERY CODES"
-                : mfaChallenge
-                ? "MULTI-FACTOR SIGN-IN"
+              {mfaChallenge
+                ? "EMAIL CODE SIGN-IN"
                 : isRegistering
                 ? "CREATE YOUR ACCOUNT"
                 : isRequestingReset
@@ -495,9 +460,7 @@ export default function LoginPage({
                     : "WELCOME BACK"}
             </div>
             <h2>
-              {mfaRecoveryCodes.length
-                ? "Save your recovery codes"
-                : mfaChallenge
+              {mfaChallenge
                 ? "Verify your sign-in"
                 : isRegistering
                 ? "Create your account"
@@ -508,10 +471,8 @@ export default function LoginPage({
                     : "Sign in"}
             </h2>
             <p className="login-intro">
-              {mfaRecoveryCodes.length
-                ? "Keep these codes somewhere private. Each code can be used once if you lose access to your authenticator."
-                : mfaChallenge
-                ? "Enter a code from your authenticator. You can use a recovery code if you cannot access your device."
+              {mfaChallenge
+                ? "Enter the 6-digit code sent to the email address on your account. Check your spam folder if needed. The code expires in five minutes; go back and sign in again to request another."
                 : isRegistering
                 ? "Create an account with your contact details."
                 : isRequestingReset
@@ -521,71 +482,21 @@ export default function LoginPage({
                     : "Enter your email address and password to continue."}
             </p>
 
-            {mfaRecoveryCodes.length > 0 ? (
-              <div className="mfa-setup-panel">
-                <p className="mfa-help">
-                  These codes are shown once. Save them before continuing.
-                </p>
-                <ul className="mfa-recovery-codes" aria-label="Recovery codes">
-                  {mfaRecoveryCodes.map((code) => (
-                    <li key={code}>
-                      <code>{code}</code>
-                    </li>
-                  ))}
-                </ul>
-                <label className="mfa-saved-confirmation">
-                  <input
-                    type="checkbox"
-                    checked={recoveryCodesSaved}
-                    onChange={(event) =>
-                      setRecoveryCodesSaved(event.target.checked)
-                    }
-                  />
-                  I saved these recovery codes
-                </label>
-                {error && <div className="login-error" role="alert">{error}</div>}
-                <button
-                  className="login-submit"
-                  type="button"
-                  disabled={loading || !recoveryCodesSaved}
-                  onClick={() => void confirmMfaSetup()}
-                >
-                  {loading ? "Finishing setup…" : "Continue"}
-                </button>
-              </div>
-            ) : mfaChallenge ? (
+            {mfaChallenge ? (
               <form className="login-form" onSubmit={completeMfa}>
-                {"mfa_setup_required" in mfaChallenge && (
-                  <div className="mfa-setup-panel">
-                    <p className="mfa-help">
-                      Add this account to an authenticator app. Keep the setup
-                      details private and only reveal them when you are ready
-                      to enter them into your authenticator.
-                    </p>
-                    <details>
-                      <summary>Show authenticator setup details</summary>
-                      <span className="mfa-detail-label">Setup key</span>
-                      <code className="mfa-secret">
-                        {mfaChallenge.totp_secret}
-                      </code>
-                      <span className="mfa-detail-label">Setup address</span>
-                      <code className="mfa-secret">
-                        {mfaChallenge.otpauth_uri}
-                      </code>
-                    </details>
-                  </div>
-                )}
-                <label htmlFor="mfa-code">Authentication or recovery code</label>
+                <label htmlFor="mfa-code">Email verification code</label>
                 <div className="login-input-wrap">
                   <input
                     id="mfa-code"
                     type="text"
                     autoComplete="one-time-code"
+                    inputMode="numeric"
                     autoCapitalize="none"
                     autoCorrect="off"
                     required
-                    maxLength={32}
-                    placeholder="Enter your code"
+                    maxLength={6}
+                    pattern="[0-9]{6}"
+                    placeholder="Enter 6-digit code"
                     value={mfaCode}
                     onChange={(event) => setMfaCode(event.target.value)}
                   />
@@ -854,8 +765,7 @@ export default function LoginPage({
             )}
 
             {!isAdminPortal &&
-              !mfaChallenge &&
-              mfaRecoveryCodes.length === 0 && (
+              !mfaChallenge && (
             <div className="login-switch">
               {isRequestingReset
                 ? "Remembered your password?"
@@ -885,8 +795,7 @@ export default function LoginPage({
             )}
             {!isRegistering &&
               !isRequestingReset &&
-              !mfaChallenge &&
-              mfaRecoveryCodes.length === 0 && (
+              !mfaChallenge && (
               <div className="login-switch">
                 <button
                   type="button"
@@ -903,8 +812,7 @@ export default function LoginPage({
             )}
             {!isRegistering &&
               !isRequestingReset &&
-              !mfaChallenge &&
-              mfaRecoveryCodes.length === 0 && (
+              !mfaChallenge && (
                 <div className="login-switch">
                   <span>
                     {isAdminPortal

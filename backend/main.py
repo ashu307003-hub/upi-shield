@@ -43,7 +43,6 @@ from .auth import (
     authenticate_analyst,
     begin_mfa_challenge,
     complete_mfa_challenge,
-    confirm_mfa_enrollment,
     consume_auth_rate_limit,
     create_analyst,
     create_session,
@@ -105,7 +104,6 @@ from .models import (
     EmailTokenRequest,
     GraphObservation,
     MFACompletionRequest,
-    MFAConfirmationRequest,
     PageVisitRequest,
     PasswordResetCompletion,
     PasswordResetRequest,
@@ -1142,7 +1140,7 @@ async def _start_password_login(
     except RuntimeError as error:
         raise HTTPException(
             status_code=503,
-            detail="MFA is temporarily unavailable",
+            detail="Could not send your sign-in code. Please try again later.",
         ) from error
 
 
@@ -1179,7 +1177,7 @@ async def mobile_login(
     except RuntimeError as error:
         raise HTTPException(
             status_code=503,
-            detail="MFA is temporarily unavailable",
+            detail="Could not send your sign-in code. Please try again later.",
         ) from error
 
 
@@ -1210,42 +1208,7 @@ async def complete_mfa(
     if result is None:
         raise HTTPException(
             status_code=400,
-            detail="MFA challenge is invalid or expired",
-        )
-    if result["purpose"] == "setup":
-        return {
-            "setup_complete": True,
-            "recovery_codes": result["recovery_codes"],
-            "acknowledgement_token": result["acknowledgement_token"],
-        }
-    return await authenticated_login_response(
-        result["user"],
-        request,
-        result["client_type"],
-    )
-
-
-@app.post("/auth/mfa/confirm", response_model=None)
-async def confirm_mfa(
-    credentials: MFAConfirmationRequest,
-    request: Request,
-) -> Response | dict:
-    client_type = _client_type_from_request(request)
-    await enforce_auth_rate_limit(
-        request,
-        "mfa-confirmation",
-        limit=5,
-        window_seconds=300,
-        account=credentials.acknowledgement_token,
-    )
-    result = await confirm_mfa_enrollment(
-        credentials.acknowledgement_token,
-        client_type,
-    )
-    if result is None:
-        raise HTTPException(
-            status_code=400,
-            detail="MFA acknowledgement is invalid or expired",
+            detail="The sign-in code is incorrect or expired.",
         )
     return await authenticated_login_response(
         result["user"],

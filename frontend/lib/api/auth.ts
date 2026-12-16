@@ -7,26 +7,14 @@ export type AuthenticatedResponse = {
 };
 
 export type MfaChallengeResponse =
-  | {
-      mfa_required: true;
-      challenge_token: string;
-    }
-  | {
-      mfa_setup_required: true;
-      challenge_token: string;
-      totp_secret: string;
-      otpauth_uri: string;
-    };
+  {
+    mfa_required: true;
+    challenge_token: string;
+  };
 
 export type AuthResponse = AuthenticatedResponse | MfaChallengeResponse;
 
-export type MfaCompletionResponse =
-  | AuthenticatedResponse
-  | {
-      setup_complete: true;
-      recovery_codes: string[];
-      acknowledgement_token: string;
-    };
+export type MfaCompletionResponse = AuthenticatedResponse;
 
 export const authApi = {
   currentUser: () =>
@@ -62,15 +50,6 @@ export const authApi = {
       body: JSON.stringify({
         challenge_token: challengeToken,
         code,
-      }),
-    }),
-
-  confirmMfa: (acknowledgementToken: string) =>
-    apiRequest<AuthenticatedResponse>("/auth/mfa/confirm", {
-      method: "POST",
-      credentials: "include",
-      body: JSON.stringify({
-        acknowledgement_token: acknowledgementToken,
       }),
     }),
 

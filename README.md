@@ -71,8 +71,8 @@ The bootstrap creates `.env` automatically. Do not copy `.env.example` over an
 existing `.env`: the example intentionally contains empty secret fields, while
 the bootstrap generates distinct PostgreSQL, Neo4j, Redis, admin API, and MFA
 encryption secrets. Keep `.env` private and never commit or share it. The
-`MFA_ENCRYPTION_KEY` setting reserves a key for future encrypted TOTP storage;
-MFA is not implemented by this setting.
+`MFA_ENCRYPTION_KEY` protects email sign-in code hashes and authentication
+rate-limit keys.
 
 ### 3. Backend
 
@@ -261,10 +261,10 @@ they do not persist visitor IP addresses, cookies, or identifiers.
 Users sign in at `/login`; the owner signs in at `/admin/login`. The admin
 login endpoint rejects non-owner accounts before starting MFA, and the owner
 account is routed to the admin portal. Other accounts use the analyst
-workspace. Sign-in currently uses an authenticator-app code after the password.
-SMS OTP delivery is not enabled because no SMS provider is configured; do not
-expect a code to be sent to a mobile number until a provider and its credentials
-are configured.
+workspace. After the password, a six-digit sign-in code is sent to the
+account's registered email address, even when the user entered their mobile
+number. Codes expire after five minutes and are single-use. The email provider
+must be configured and reachable for sign-in to complete.
 
 Registration and sign-in require an account type: student or working
 professional. Student profiles include their institution, academic session,

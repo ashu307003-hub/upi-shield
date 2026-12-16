@@ -154,6 +154,7 @@ class MFAChallenge(Base):
     purpose: Mapped[str] = mapped_column(String(16))
     client_type: Mapped[str] = mapped_column(String(8))
     encrypted_secret: Mapped[str | None] = mapped_column(Text, nullable=True)
+    code_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     expires_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         index=True,
@@ -390,9 +391,23 @@ async def init_db() -> None:
         await connection.run_sync(
             Base.metadata.create_all
         )
+        await connection.run_sync(_migrate_mfa_challenge_columns)
         await connection.run_sync(_migrate_analyst_user_columns)
         await connection.run_sync(_migrate_detection_owner_column)
         await connection.run_sync(_migrate_detection_storage_columns)
+
+
+def _migrate_mfa_challenge_columns(connection) -> None:
+    from sqlalchemy import inspect
+
+    columns = {
+        column["name"]
+        for column in inspect(connection).get_columns("mfa_challenges")
+    }
+    if "code_hash" not in columns:
+        connection.exec_driver_sql(
+            'ALTER TABLE mfa_challenges ADD COLUMN "code_hash" VARCHAR(64)'
+        )
 
 
 def _migrate_analyst_user_columns(connection) -> None:

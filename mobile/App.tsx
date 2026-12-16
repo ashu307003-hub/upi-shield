@@ -19,7 +19,6 @@ import {
   checkLink,
   checkQr,
   completeMfa,
-  confirmMfa,
   captureWebsite,
   Dashboard,
   getAdminData,
@@ -83,9 +82,6 @@ export default function App() {
     Extract<LoginResult, { kind: "mfa" }> | null
   >(null);
   const [mfaCode, setMfaCode] = useState("");
-  const [mfaRecoveryCodes, setMfaRecoveryCodes] = useState<string[]>([]);
-  const [mfaAcknowledgementToken, setMfaAcknowledgementToken] = useState("");
-  const [recoveryCodesSaved, setRecoveryCodesSaved] = useState(false);
   const [isRequestingReset, setIsRequestingReset] = useState(false);
   const [resetRequestSent, setResetRequestSent] = useState(false);
   const [resetCompleted, setResetCompleted] = useState(false);
@@ -261,17 +257,7 @@ export default function App() {
   }
 
   async function handleMfaCompletion(result: MfaCompletionResult) {
-    if (result.kind === "setup") {
-      setMfaChallenge(null);
-      setMfaRecoveryCodes(result.recoveryCodes);
-      setMfaAcknowledgementToken(result.acknowledgementToken);
-      setRecoveryCodesSaved(false);
-      setMfaCode("");
-      return;
-    }
     setMfaChallenge(null);
-    setMfaRecoveryCodes([]);
-    setMfaAcknowledgementToken("");
     setToken(result.sessionToken);
     setUser(result.user);
     setMfaCode("");
@@ -292,30 +278,6 @@ export default function App() {
         mfaError instanceof Error
           ? mfaError.message
           : "Could not verify your multi-factor code.",
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleMfaConfirm() {
-    if (!mfaAcknowledgementToken || !recoveryCodesSaved) return;
-    setError("");
-    setNotice("");
-    setBusy(true);
-    try {
-      const session = await confirmMfa(apiUrl, mfaAcknowledgementToken);
-      setToken(session.sessionToken);
-      setUser(session.user);
-      setMfaRecoveryCodes([]);
-      setMfaAcknowledgementToken("");
-      setRecoveryCodesSaved(false);
-      setScreen("dashboard");
-    } catch (mfaError: unknown) {
-      setError(
-        mfaError instanceof Error
-          ? mfaError.message
-          : "Could not finish multi-factor setup.",
       );
     } finally {
       setBusy(false);
@@ -504,9 +466,6 @@ export default function App() {
     setPassword("");
     setMfaChallenge(null);
     setMfaCode("");
-    setMfaRecoveryCodes([]);
-    setMfaAcknowledgementToken("");
-    setRecoveryCodesSaved(false);
     setScreen("dashboard");
   }
 
@@ -557,93 +516,37 @@ export default function App() {
 
         <View style={styles.loginFormCard}>
           <Text style={styles.loginCardKicker}>
-            {mfaRecoveryCodes.length
-              ? "SAVE YOUR RECOVERY CODES"
-              : mfaChallenge
-                ? "MULTI-FACTOR SIGN-IN"
-                : isRegistering
-                  ? "CREATE YOUR ACCOUNT"
-                  : "SECURE ACCOUNT"}
+            {mfaChallenge
+              ? "EMAIL CODE SIGN-IN"
+              : isRegistering
+                ? "CREATE YOUR ACCOUNT"
+                : "SECURE ACCOUNT"}
           </Text>
           <Text style={styles.loginCardTitle}>
-            {mfaRecoveryCodes.length
-              ? "Save your recovery codes"
-              : mfaChallenge
-                ? "Verify your sign-in"
-                : isRegistering
-                  ? "Create your account"
+            {mfaChallenge
+              ? "Verify your sign-in"
+              : isRegistering
+                ? "Create your account"
                 : isRequestingReset
                   ? "Reset your password"
                   : "Sign in"}
           </Text>
-          {mfaRecoveryCodes.length > 0 ? (
+          {mfaChallenge ? (
             <View style={styles.mfaPanel}>
               <Text style={styles.bodyText}>
-                These codes are shown once. Save them somewhere private before
-                continuing.
+                Enter the 6-digit code sent to the email address on your
+                account. Check your spam folder if needed. The code expires in
+                five minutes; go back and sign in again to request another.
               </Text>
-              <View style={styles.mfaCodes}>
-                {mfaRecoveryCodes.map((code) => (
-                  <Text key={code} selectable style={styles.mfaCode}>
-                    {code}
-                  </Text>
-                ))}
-              </View>
-              <Pressable
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked: recoveryCodesSaved }}
-                onPress={() => setRecoveryCodesSaved((saved) => !saved)}
-                style={styles.mfaSavedConfirmation}
-              >
-                <View
-                  style={[
-                    styles.mfaCheckbox,
-                    recoveryCodesSaved && styles.mfaCheckboxChecked,
-                  ]}
-                >
-                  {recoveryCodesSaved ? (
-                    <Text style={styles.mfaCheckboxMark}>✓</Text>
-                  ) : null}
-                </View>
-                <Text style={styles.bodyText}>I saved these recovery codes</Text>
-              </Pressable>
-              {error ? <Message tone="error" text={error} /> : null}
-              <PrimaryButton
-                disabled={busy || !recoveryCodesSaved}
-                label={busy ? "Finishing setup…" : "Continue"}
-                onPress={() => void handleMfaConfirm()}
-              />
-            </View>
-          ) : mfaChallenge ? (
-            <View style={styles.mfaPanel}>
-              {mfaChallenge.setupRequired ? (
-                <>
-                  <Text style={styles.bodyText}>
-                    Add this account to an authenticator app using the setup key
-                    or address below.
-                  </Text>
-                  <Text style={styles.label}>Setup key</Text>
-                  <Text selectable style={styles.mfaSecret}>
-                    {mfaChallenge.totpSecret}
-                  </Text>
-                  <Text style={styles.label}>Setup address</Text>
-                  <Text selectable style={styles.mfaSecret}>
-                    {mfaChallenge.otpAuthUri}
-                  </Text>
-                </>
-              ) : (
-                <Text style={styles.bodyText}>
-                  Enter a code from your authenticator app. You can use a
-                  recovery code if you cannot access your device.
-                </Text>
-              )}
-              <Text style={styles.label}>Authentication or recovery code</Text>
+              <Text style={styles.label}>Email verification code</Text>
               <TextInput
                 autoCapitalize="none"
                 autoComplete="one-time-code"
                 autoCorrect={false}
+                keyboardType="number-pad"
                 onChangeText={setMfaCode}
-                placeholder="Enter your code"
+                maxLength={6}
+                placeholder="Enter 6-digit code"
                 placeholderTextColor={colors.placeholder}
                 style={styles.input}
                 value={mfaCode}
@@ -1585,63 +1488,6 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     borderRadius: 8,
     backgroundColor: colors.panelAlt,
-  },
-  mfaSecret: {
-    overflow: "hidden",
-    padding: 9,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 6,
-    color: colors.text,
-    backgroundColor: colors.panel,
-    fontFamily: "monospace",
-    fontSize: 11,
-    lineHeight: 17,
-  },
-  mfaCodes: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "space-between",
-    gap: 7,
-  },
-  mfaCode: {
-    width: "48%",
-    paddingVertical: 9,
-    paddingHorizontal: 5,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 6,
-    color: colors.text,
-    backgroundColor: colors.panel,
-    fontFamily: "monospace",
-    fontSize: 11,
-    textAlign: "center",
-  },
-  mfaSavedConfirmation: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingVertical: 5,
-  },
-  mfaCheckbox: {
-    width: 19,
-    height: 19,
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 4,
-    backgroundColor: colors.panel,
-  },
-  mfaCheckboxChecked: {
-    borderColor: colors.mint,
-    backgroundColor: colors.mint,
-  },
-  mfaCheckboxMark: {
-    color: colors.panel,
-    fontSize: 13,
-    lineHeight: 16,
-    fontWeight: "800",
   },
   header: {
     minHeight: 94,

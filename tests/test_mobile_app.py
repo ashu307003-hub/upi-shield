@@ -145,10 +145,8 @@ class MobileAppTests(unittest.IsolatedAsyncioTestCase):
             account_type="professional",
         )
         challenge = {
-            "mfa_setup_required": True,
+            "mfa_required": True,
             "challenge_token": "one-time-challenge",
-            "totp_secret": "JBSWY3DPEHPK3PXP",
-            "otpauth_uri": "otpauth://totp/UPI%20Shield",
         }
         credentials = LoginCredentials(
             email="analyst@example.com",

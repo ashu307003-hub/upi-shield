@@ -32,22 +32,13 @@ export type LoginResult =
   | {
       kind: "mfa";
       challengeToken: string;
-      setupRequired: boolean;
-      totpSecret?: string;
-      otpAuthUri?: string;
     };
 
-export type MfaCompletionResult =
-  | {
-      kind: "authenticated";
-      user: Analyst;
-      sessionToken: string;
-    }
-  | {
-      kind: "setup";
-      recoveryCodes: string[];
-      acknowledgementToken: string;
-    };
+export type MfaCompletionResult = {
+  kind: "authenticated";
+  user: Analyst;
+  sessionToken: string;
+};
 
 export class ApiError extends Error {
     constructor(
@@ -242,10 +233,7 @@ export async function login(
     user?: Analyst;
     session_token?: string;
     mfa_required?: boolean;
-    mfa_setup_required?: boolean;
     challenge_token?: string;
-    totp_secret?: string;
-    otpauth_uri?: string;
   }>(apiUrl, "/mobile/auth/login", null, {
     method: "POST",
     body: JSON.stringify({
@@ -253,16 +241,13 @@ export async function login(
       password,
     }),
   });
-  if (response.mfa_setup_required || response.mfa_required) {
+  if (response.mfa_required) {
     if (!response.challenge_token) {
       throw new Error("The API returned an incomplete multi-factor challenge.");
     }
     return {
       kind: "mfa",
       challengeToken: response.challenge_token,
-      setupRequired: response.mfa_setup_required === true,
-      totpSecret: response.totp_secret,
-      otpAuthUri: response.otpauth_uri,
     };
   }
   if (!response.user || !response.session_token) {
@@ -304,9 +289,6 @@ export async function completeMfa(
   const response = await request<{
     user?: Analyst;
     session_token?: string;
-    setup_complete?: boolean;
-    recovery_codes?: string[];
-    acknowledgement_token?: string;
   }>(apiUrl, "/auth/mfa/complete", null, {
     method: "POST",
     body: JSON.stringify({
@@ -314,16 +296,6 @@ export async function completeMfa(
       code,
     }),
   });
-  if (response.setup_complete) {
-    if (!response.recovery_codes?.length || !response.acknowledgement_token) {
-      throw new Error("The API returned incomplete recovery information.");
-    }
-    return {
-      kind: "setup",
-      recoveryCodes: response.recovery_codes,
-      acknowledgementToken: response.acknowledgement_token,
-    };
-  }
   if (!response.user || !response.session_token) {
     throw new Error("The API returned an incomplete multi-factor response.");
   }
@@ -333,23 +305,6 @@ export async function completeMfa(
     user: response.user,
     sessionToken: response.session_token,
   };
-}
-
-export async function confirmMfa(
-  apiUrl: string,
-  acknowledgementToken: string,
-): Promise<{ user: Analyst; sessionToken: string }> {
-  const response = await request<{
-    user: Analyst;
-    session_token: string;
-  }>(apiUrl, "/auth/mfa/confirm", null, {
-    method: "POST",
-    body: JSON.stringify({
-      acknowledgement_token: acknowledgementToken,
-    }),
-  });
-  await SecureStore.setItemAsync(SESSION_KEY, response.session_token);
-  return { user: response.user, sessionToken: response.session_token };
 }
 
 export async function requestPasswordReset(

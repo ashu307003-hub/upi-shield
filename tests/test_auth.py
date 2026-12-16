@@ -1,5 +1,6 @@
 import asyncio
 import hashlib
+import re
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -11,17 +12,15 @@ from fastapi.testclient import TestClient
 from fastapi import HTTPException
 from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-import pyotp
 
 from backend.drive_storage import DriveStorageError
 from backend.auth import (
-    _decrypt_mfa_secret,
-    _recovery_code_hash,
+    _email_mfa_code_hash,
     authenticate_analyst,
     begin_mfa_challenge,
     complete_mfa_challenge,
-    confirm_mfa_enrollment,
     consume_auth_rate_limit,
+    find_analyst_by_session,
     hash_password,
     issue_password_reset_token,
     reset_analyst_password,
@@ -35,8 +34,8 @@ from backend.db import (
     Base,
     DetectionRecord,
     MFAChallenge,
-    MFARecoveryCode,
     PasswordResetToken,
+    _migrate_mfa_challenge_columns,
     _migrate_detection_owner_column,
     _migrate_detection_storage_columns,
     _migrate_analyst_user_columns,
@@ -51,6 +50,7 @@ from backend.main import (
 )
 from backend.models import (
     AuthCredentials,
+    MFACompletionRequest,
     LoginCredentials,
     PasswordResetCompletion,
     PasswordResetRequest,
@@ -98,8 +98,51 @@ class PasswordTests(unittest.TestCase):
         self.assertEqual(login.identifier, "+919876543210")
         self.assertEqual(reset.identifier, "analyst@example.com")
 
+    def test_mfa_completion_requires_six_numeric_digits(self):
+        challenge = "c" * 54
+        self.assertEqual(
+            MFACompletionRequest(
+                challenge_token=challenge,
+                code="004219",
+            ).code,
+            "004219",
+        )
+        for code in ("12345", "1234567", "12a456"):
+            with self.subTest(code=code), self.assertRaises(ValueError):
+                MFACompletionRequest(challenge_token=challenge, code=code)
+
 
 class DatabaseMigrationTests(unittest.TestCase):
+    def test_existing_mfa_challenges_gain_email_code_hash_column(self):
+        engine = create_engine("sqlite://")
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "CREATE TABLE mfa_challenges ("
+                    "token_hash VARCHAR(64) PRIMARY KEY, user_id INTEGER, "
+                    "purpose VARCHAR(16), client_type VARCHAR(8), "
+                    "encrypted_secret TEXT, expires_at TIMESTAMP, used_at TIMESTAMP)"
+                )
+            )
+            connection.execute(
+                text(
+                    "INSERT INTO mfa_challenges "
+                    "(token_hash, user_id, purpose, client_type, expires_at) "
+                    "VALUES ('challenge-hash', 1, 'login', 'web', CURRENT_TIMESTAMP)"
+                )
+            )
+
+            _migrate_mfa_challenge_columns(connection)
+            code_hash = connection.execute(
+                text(
+                    "SELECT code_hash FROM mfa_challenges "
+                    "WHERE token_hash = 'challenge-hash'"
+                )
+            ).scalar_one()
+
+        engine.dispose()
+        self.assertIsNone(code_hash)
+
     def test_existing_analyst_accounts_remain_verified(self):
         engine = create_engine("sqlite://")
         with engine.begin() as connection:
@@ -816,12 +859,13 @@ class MFASecurityServiceTests(unittest.TestCase):
     def tearDown(self):
         asyncio.run(self.engine.dispose())
 
-    def test_enrollment_acknowledgement_and_single_use_recovery_code(self):
+    def test_email_code_is_hashed_short_lived_and_single_use(self):
         async def run_test():
             settings = SimpleNamespace(mfa_encryption_key="x" * 64)
             with (
                 patch("backend.auth.session_factory", self.session_factory),
                 patch("backend.auth.get_settings", return_value=settings),
+                patch("backend.auth.send_email", new_callable=AsyncMock) as send_email,
             ):
                 async with self.session_factory() as session:
                     user = AnalystUser(
@@ -833,100 +877,197 @@ class MFASecurityServiceTests(unittest.TestCase):
                     await session.commit()
                     user_id = user.id
 
-                setup = await begin_mfa_challenge(user, "mobile")
-                self.assertTrue(setup["mfa_setup_required"])
-                self.assertIn("otpauth://totp/", setup["otpauth_uri"])
+                challenge = await begin_mfa_challenge(user, "mobile")
+                self.assertEqual(
+                    set(challenge),
+                    {"mfa_required", "challenge_token"},
+                )
+                self.assertTrue(challenge["mfa_required"])
+                send_email.assert_awaited_once()
+                self.assertEqual(send_email.await_args.args[0], user.email)
+                code_match = re.search(
+                    r"Your sign-in code is ([0-9]{6})",
+                    send_email.await_args.args[2],
+                )
+                if code_match is None:
+                    self.fail("Email did not contain a six-digit sign-in code.")
+                code = code_match.group(1)
 
                 async with self.session_factory() as session:
-                    challenge = await session.get(
+                    stored_challenge = await session.get(
                         MFAChallenge,
                         hashlib.sha256(
-                            setup["challenge_token"].encode("utf-8")
+                            challenge["challenge_token"].encode("utf-8")
                         ).hexdigest(),
                     )
-                    self.assertNotEqual(
-                        challenge.encrypted_secret,
-                        setup["totp_secret"],
-                    )
-                    self.assertNotIn(
-                        setup["totp_secret"],
-                        challenge.encrypted_secret,
+                    self.assertEqual(stored_challenge.purpose, "email_login")
+                    self.assertNotEqual(stored_challenge.code_hash, code)
+                    self.assertEqual(
+                        stored_challenge.code_hash,
+                        _email_mfa_code_hash(
+                            stored_challenge.token_hash,
+                            code,
+                        ),
                     )
 
-                enrollment = await complete_mfa_challenge(
-                    setup["challenge_token"],
-                    pyotp.TOTP(setup["totp_secret"]).now(),
-                    "mobile",
-                )
-                self.assertEqual(enrollment["purpose"], "setup")
-                self.assertEqual(len(enrollment["recovery_codes"]), 10)
-                self.assertNotIn("session_token", enrollment)
-                confirmed = await confirm_mfa_enrollment(
-                    enrollment["acknowledgement_token"],
-                    "mobile",
-                )
-                self.assertEqual(confirmed["user"].id, user_id)
+                wrong_code = "000000" if code != "000000" else "000001"
                 self.assertIsNone(
-                    await confirm_mfa_enrollment(
-                        enrollment["acknowledgement_token"],
+                    await complete_mfa_challenge(
+                        challenge["challenge_token"],
+                        wrong_code,
+                        "mobile",
+                    )
+                )
+                login = await complete_mfa_challenge(
+                    challenge["challenge_token"],
+                    code,
+                    "mobile",
+                )
+                self.assertEqual(login["user"].id, user_id)
+                self.assertEqual(login["purpose"], "login")
+                self.assertIsNone(
+                    await complete_mfa_challenge(
+                        challenge["challenge_token"],
+                        code,
                         "mobile",
                     )
                 )
 
                 async with self.session_factory() as session:
-                    stored_user = await session.get(AnalystUser, user_id)
-                    codes = (
-                        await session.execute(select(MFARecoveryCode))
+                    stored_challenge = await session.get(
+                        MFAChallenge,
+                        hashlib.sha256(
+                            challenge["challenge_token"].encode("utf-8")
+                        ).hexdigest(),
+                    )
+                    self.assertIsNotNone(stored_challenge.used_at)
+                    self.assertIsNone(stored_challenge.code_hash)
+
+                expired_challenge = await begin_mfa_challenge(user, "mobile")
+                expired_code_match = re.search(
+                    r"Your sign-in code is ([0-9]{6})",
+                    send_email.await_args_list[-1].args[2],
+                )
+                if expired_code_match is None:
+                    self.fail("Email did not contain a six-digit sign-in code.")
+                expired_code = expired_code_match.group(1)
+                async with self.session_factory() as session:
+                    stored_challenge = await session.get(
+                        MFAChallenge,
+                        hashlib.sha256(
+                            expired_challenge["challenge_token"].encode("utf-8")
+                        ).hexdigest(),
+                    )
+                    stored_challenge.expires_at = (
+                        datetime.now(timezone.utc) - timedelta(seconds=1)
+                    )
+                    await session.commit()
+                self.assertIsNone(
+                    await complete_mfa_challenge(
+                        expired_challenge["challenge_token"],
+                        expired_code,
+                        "mobile",
+                    )
+                )
+
+        asyncio.run(run_test())
+
+    def test_email_delivery_failure_removes_unusable_challenge(self):
+        async def run_test():
+            settings = SimpleNamespace(mfa_encryption_key="x" * 64)
+            with (
+                patch("backend.auth.session_factory", self.session_factory),
+                patch("backend.auth.get_settings", return_value=settings),
+                patch(
+                    "backend.auth.send_email",
+                    new_callable=AsyncMock,
+                    side_effect=RuntimeError("provider unavailable"),
+                ),
+            ):
+                async with self.session_factory() as session:
+                    user = AnalystUser(
+                        email="mfa@example.com",
+                        password_hash=hash_password("a-strong-password"),
+                        is_verified=True,
+                    )
+                    session.add(user)
+                    await session.commit()
+
+                with self.assertRaisesRegex(
+                    RuntimeError,
+                    "Could not send the email sign-in code",
+                ):
+                    await begin_mfa_challenge(user, "web")
+
+                async with self.session_factory() as session:
+                    challenges = (
+                        await session.execute(select(MFAChallenge))
                     ).scalars().all()
-                    sessions = (
-                        await session.execute(select(AnalystSession))
-                    ).scalars().all()
-                    self.assertTrue(stored_user.mfa_secret_encrypted)
-                    self.assertEqual(len(codes), 10)
-                    stored_hashes = {code.code_hash for code in codes}
-                    expected_hashes = {
-                        _recovery_code_hash(code)
-                        for code in enrollment["recovery_codes"]
-                    }
-                    self.assertEqual(stored_hashes, expected_hashes)
-                    self.assertEqual(sessions, [])
+                self.assertEqual(challenges, [])
 
-                login_challenge = await begin_mfa_challenge(
-                    stored_user,
-                    "mobile",
-                )
-                self.assertTrue(login_challenge["mfa_required"])
-                self.assertNotIn("totp_secret", login_challenge)
-                login = await complete_mfa_challenge(
-                    login_challenge["challenge_token"],
-                    enrollment["recovery_codes"][0],
-                    "mobile",
-                )
-                self.assertEqual(login["purpose"], "login")
+        asyncio.run(run_test())
 
-                reused_challenge = await begin_mfa_challenge(
-                    stored_user,
-                    "mobile",
-                )
-                reused = await complete_mfa_challenge(
-                    reused_challenge["challenge_token"],
-                    enrollment["recovery_codes"][0],
-                    "mobile",
-                )
-                self.assertIsNone(reused)
+    def test_legacy_authenticator_challenges_cannot_complete_email_mfa(self):
+        async def run_test():
+            with patch("backend.auth.session_factory", self.session_factory):
+                async with self.session_factory() as session:
+                    user = AnalystUser(
+                        email="legacy@example.com",
+                        password_hash=hash_password("a-strong-password"),
+                        is_verified=True,
+                    )
+                    session.add(user)
+                    await session.flush()
+                    token = "legacy-challenge-token"
+                    session.add(
+                        MFAChallenge(
+                            token_hash=hashlib.sha256(
+                                token.encode("utf-8")
+                            ).hexdigest(),
+                            user_id=user.id,
+                            purpose="login",
+                            client_type="web",
+                            expires_at=datetime.now(timezone.utc)
+                            + timedelta(minutes=5),
+                        )
+                    )
+                    await session.commit()
 
-                totp_challenge = await begin_mfa_challenge(
-                    stored_user,
-                    "mobile",
+                self.assertIsNone(
+                    await complete_mfa_challenge(token, "123456", "web")
                 )
-                totp_login = await complete_mfa_challenge(
-                    totp_challenge["challenge_token"],
-                    pyotp.TOTP(
-                        _decrypt_mfa_secret(stored_user.mfa_secret_encrypted)
-                    ).now(),
-                    "mobile",
-                )
-                self.assertEqual(totp_login["purpose"], "login")
+
+        asyncio.run(run_test())
+
+    def test_email_mfa_session_is_valid_without_legacy_totp_secret(self):
+        async def run_test():
+            token = "session-without-totp-secret"
+            with patch("backend.auth.session_factory", self.session_factory):
+                async with self.session_factory() as session:
+                    user = AnalystUser(
+                        email="email-mfa@example.com",
+                        password_hash=hash_password("a-strong-password"),
+                        is_verified=True,
+                    )
+                    session.add(user)
+                    await session.flush()
+                    session.add(
+                        AnalystSession(
+                            token_hash=hashlib.sha256(
+                                token.encode("utf-8")
+                            ).hexdigest(),
+                            user_id=user.id,
+                            expires_at=datetime.now(timezone.utc)
+                            + timedelta(days=1),
+                        )
+                    )
+                    await session.commit()
+
+                found = await find_analyst_by_session(token)
+
+            self.assertIsNotNone(found)
+            self.assertEqual(found.email, "email-mfa@example.com")
+            self.assertIsNone(found.mfa_secret_encrypted)
 
         asyncio.run(run_test())
 
@@ -986,10 +1127,8 @@ class AuthenticationRouteTests(unittest.TestCase):
             "backend.main.begin_mfa_challenge",
             new_callable=AsyncMock,
             return_value={
-                "mfa_setup_required": True,
+                "mfa_required": True,
                 "challenge_token": "c" * 54,
-                "totp_secret": "JBSWY3DPEHPK3PXP",
-                "otpauth_uri": "otpauth://totp/UPI%20Shield:test@example.com",
             },
         )
         self.mfa_challenge_patch.start()
@@ -1203,7 +1342,7 @@ class AuthenticationRouteTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 422)
 
-    def test_password_login_returns_mfa_setup_without_creating_session(self):
+    def test_password_login_returns_email_code_challenge_without_session(self):
         user = SimpleNamespace(
             id=7,
             email="analyst@example.com",
@@ -1215,6 +1354,14 @@ class AuthenticationRouteTests(unittest.TestCase):
                 new_callable=AsyncMock,
                 return_value=user,
             ),
+            patch(
+                "backend.main.begin_mfa_challenge",
+                new_callable=AsyncMock,
+                return_value={
+                    "mfa_required": True,
+                    "challenge_token": "c" * 54,
+                },
+            ) as begin_mfa,
             patch("backend.main.send_email", new_callable=AsyncMock) as send_email,
             patch("backend.main.record_login", new_callable=AsyncMock) as record_login,
             patch(
@@ -1237,23 +1384,48 @@ class AuthenticationRouteTests(unittest.TestCase):
             )
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(
-            set(response.json()),
-            {
-                "mfa_setup_required",
-                "challenge_token",
-                "totp_secret",
-                "otpauth_uri",
-            },
-        )
-        self.assertEqual(response.json()["mfa_setup_required"], True)
+        self.assertEqual(response.json()["mfa_required"], True)
         self.assertEqual(response.json()["challenge_token"], "c" * 54)
         self.assertNotIn("upi_shield_session", response.cookies)
+        begin_mfa.assert_awaited_once_with(user, "web")
         send_email.assert_not_awaited()
         record_login.assert_not_awaited()
         create_session.assert_not_awaited()
 
-    def test_mobile_password_login_returns_mfa_setup_challenge(self):
+    def test_password_login_surfaces_email_code_delivery_failure(self):
+        user = SimpleNamespace(
+            id=7,
+            email="analyst@example.com",
+            full_name="Analyst One",
+        )
+        with (
+            patch(
+                "backend.main.authenticate_analyst",
+                new_callable=AsyncMock,
+                return_value=user,
+            ),
+            patch(
+                "backend.main.begin_mfa_challenge",
+                new_callable=AsyncMock,
+                side_effect=RuntimeError("provider unavailable"),
+            ),
+        ):
+            response = self.client.post(
+                "/auth/login",
+                headers={"Origin": "http://localhost:3000"},
+                json={
+                    "email": "analyst@example.com",
+                    "password": "a-strong-password",
+                },
+            )
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(
+            response.json()["detail"],
+            "Could not send your sign-in code. Please try again later.",
+        )
+
+    def test_mobile_password_login_returns_email_code_challenge(self):
         user = SimpleNamespace(
             id=8,
             email="mobile@example.com",
@@ -1276,7 +1448,7 @@ class AuthenticationRouteTests(unittest.TestCase):
             )
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["mfa_setup_required"], True)
+        self.assertEqual(response.json()["mfa_required"], True)
         self.assertEqual(response.json()["challenge_token"], "c" * 54)
         self.assertNotIn("session_token", response.json())
         self.assertNotIn("upi_shield_session", response.cookies)
@@ -1285,59 +1457,43 @@ class AuthenticationRouteTests(unittest.TestCase):
             "a-strong-password",
         )
 
-    def test_mobile_enrollment_displays_recovery_codes_before_session(self):
+    def test_mobile_email_code_completion_creates_session(self):
         user = SimpleNamespace(
             id=7,
             email="analyst@example.com",
             full_name="Analyst One",
         )
-        setup_result = {
-            "purpose": "setup",
+        login_result = {
+            "purpose": "login",
             "client_type": "mobile",
             "user": user,
-            "recovery_codes": ["ABCDE-12345", "FGHIJ-67890"],
-            "acknowledgement_token": "a" * 54,
         }
         with (
             patch(
                 "backend.main.complete_mfa_challenge",
                 new_callable=AsyncMock,
-                return_value=setup_result,
-            ),
+                return_value=login_result,
+            ) as complete_mfa,
             patch(
                 "backend.main.create_session",
                 new_callable=AsyncMock,
                 return_value="mobile-session",
             ) as create_session,
-            patch("backend.main.confirm_mfa_enrollment", new_callable=AsyncMock) as confirm,
             patch("backend.main.send_email", new_callable=AsyncMock),
             patch("backend.main.record_login", new_callable=AsyncMock),
         ):
-            setup = self.client.post(
+            authenticated = self.client.post(
                 "/auth/mfa/complete",
                 json={"challenge_token": "c" * 54, "code": "123456"},
             )
-            confirm.return_value = {"client_type": "mobile", "user": user}
-            authenticated = self.client.post(
-                "/auth/mfa/confirm",
-                json={"acknowledgement_token": "a" * 54},
-            )
 
-        self.assertEqual(setup.status_code, 200)
-        self.assertEqual(
-            set(setup.json()),
-            {"setup_complete", "recovery_codes", "acknowledgement_token"},
-        )
-        self.assertTrue(setup.json()["setup_complete"])
-        self.assertEqual(len(setup.json()["recovery_codes"]), 2)
-        self.assertNotIn("session_token", setup.json())
         self.assertEqual(authenticated.status_code, 200)
         self.assertEqual(
             set(authenticated.json()),
             {"user", "session_token"},
         )
-        self.assertNotIn("recovery_codes", authenticated.json())
         self.assertNotIn("upi_shield_session", authenticated.cookies)
+        complete_mfa.assert_awaited_once_with("c" * 54, "123456", "mobile")
         create_session.assert_awaited_once_with(user.id)
 
     def test_rate_limit_returns_429_and_retry_after(self):
@@ -1529,11 +1685,17 @@ class AuthenticationRouteTests(unittest.TestCase):
             (
                 "/auth/login",
                 {"Origin": "http://localhost:3000"},
-                "+91 (98765) 43210",
+                "analyst@example.com",
+                "analyst@example.com",
             ),
-            ("/mobile/auth/login", {}, "+91 (98765) 43210"),
+            (
+                "/mobile/auth/login",
+                {},
+                "+91 (98765) 43210",
+                "+919876543210",
+            ),
         )
-        for path, headers, identifier in routes:
+        for path, headers, identifier, normalized_identifier in routes:
             with (
                 patch(
                     "backend.main.authenticate_analyst",
@@ -1556,9 +1718,9 @@ class AuthenticationRouteTests(unittest.TestCase):
 
             with self.subTest(path=path):
                 self.assertEqual(response.status_code, 200)
-                self.assertIn("mfa_setup_required", response.json())
+                self.assertIn("mfa_required", response.json())
                 authenticate.assert_awaited_once_with(
-                    "+919876543210",
+                    normalized_identifier,
                     "a-strong-password",
                 )
                 create_session.assert_not_awaited()
@@ -1919,7 +2081,7 @@ class AuthenticationRouteTests(unittest.TestCase):
             )
 
         self.assertEqual(response.status_code, 200)
-        self.assertIn("mfa_setup_required", response.json())
+        self.assertIn("mfa_required", response.json())
         self.assertNotIn("upi_shield_session", response.cookies)
         create_session.assert_not_awaited()
         send_email.assert_not_awaited()
