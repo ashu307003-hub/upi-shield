@@ -140,6 +140,8 @@ reference match.
 | WEB-34 | Admin overview and activity | As admin, open the overview and activity pages. | Admin-only information loads and contains the expected records and counts. |
 | WEB-35 | Analyst blocked from admin | Repeat WEB-34 as a normal analyst. | Access is denied; admin data is not disclosed. |
 | WEB-36 | Health endpoint | Open the documented health endpoint. | A valid health response is returned without exposing credentials or secrets. |
+| WEB-37 | Admin project-status tracker | As admin, open `/admin/work-items` from the Admin tools page and inspect completed work, feature inventory, and follow-ups. | All three sections show status, verification basis, and details; implemented features are not presented as production-verified without evidence. |
+| WEB-38 | Work-list access boundary | Open the work-list page and call its API as a normal analyst and while signed out. | The page does not disclose the list; the API rejects normal analysts and unauthenticated requests. |
 
 ## 6. Mobile app test cases
 
@@ -159,6 +161,7 @@ reference match.
 | MOB-12 | Admin-only mobile tools | Open admin functions as an admin, then as an analyst. | Admin can use authorized tools; regular analyst cannot access them. |
 | MOB-13 | Network interruption | Disable network during a check and retry after restoring it. | App reports the failure without a false success and offers a working retry. |
 | MOB-14 | Screen size and orientation | Test supported phone sizes and portrait/landscape orientation. | Important text and controls remain visible, readable, and operable. |
+| MOB-15 | Admin project-status tracker | Open Admin tools as the admin and review the completed, feature, and follow-up groups; repeat as a normal analyst. | Admin sees status, verification basis, evidence, and next steps; normal analyst has no admin entry point or tracker access. |
 
 ## 7. Browser extension test cases
 

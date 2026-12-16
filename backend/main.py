@@ -37,6 +37,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from .admin_work_items import ADMIN_WORK_ITEMS
 from .auth import (
     SESSION_COOKIE_NAME,
     SESSION_TTL,
@@ -1353,6 +1354,15 @@ async def require_admin(request: Request) -> AnalystUser:
     if not _is_admin_user(user):
         raise HTTPException(status_code=403, detail="Admin access is required")
     return user
+
+
+@app.get("/admin/work-items")
+async def admin_work_items(request: Request) -> dict:
+    await require_admin(request)
+    return {
+        "as_of": "2026-12-16",
+        "items": list(ADMIN_WORK_ITEMS),
+    }
 
 
 async def _count_events(

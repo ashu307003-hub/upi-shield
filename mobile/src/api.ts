@@ -145,6 +145,31 @@ export type GraphCluster = {
   evidence: string[];
 };
 
+export type AdminWorkItem = {
+  id: string;
+  title: string;
+  area: string;
+  kind: "feature" | "completed" | "follow_up";
+  priority: "high" | "medium" | "low" | null;
+  status:
+    | "complete"
+    | "implemented"
+    | "open"
+    | "in_progress"
+    | "blocked"
+    | "needs_verification"
+    | "audit";
+  verification: "confirmed" | "partial" | "pending" | "blocked";
+  summary: string;
+  evidence: string;
+  acceptance_criteria: string[];
+};
+
+export type AdminWorkItemsResponse = {
+  as_of: string;
+  items: AdminWorkItem[];
+};
+
 export type AdminOverview = {
   activity_retention_days: number;
   accounts: {
@@ -412,16 +437,21 @@ export async function getAdminData(
   overview: AdminOverview;
   users: AdminUser[];
   events: AdminEvent[];
+  work_items: AdminWorkItem[];
+  work_items_as_of: string;
 }> {
-  const [overview, userResponse, activityResponse] = await Promise.all([
+  const [overview, userResponse, activityResponse, workItemsResponse] = await Promise.all([
     request<AdminOverview>(apiUrl, "/admin/overview", token),
     request<{ users: AdminUser[] }>(apiUrl, "/admin/users?limit=100", token),
     request<{ events: AdminEvent[] }>(apiUrl, "/admin/activity?limit=20", token),
+    request<AdminWorkItemsResponse>(apiUrl, "/admin/work-items", token),
   ]);
   return {
     overview,
     users: userResponse.users,
     events: activityResponse.events,
+    work_items: workItemsResponse.items,
+    work_items_as_of: workItemsResponse.as_of,
   };
 }
 

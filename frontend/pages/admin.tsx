@@ -147,9 +147,14 @@ export default function Admin() {
             <h1>Admin tools</h1>
             <p>See account totals, sign-ins, website checks, and recent activity.</p>
           </div>
-          <div className="admin-retention-badge">
-            <span className="status-dot" />
-            Activity is saved for {overview?.activity_retention_days ?? 180} days
+          <div className="admin-header-actions">
+            <Link href="/admin/work-items" className="button primary">
+              Open project status
+            </Link>
+            <div className="admin-retention-badge">
+              <span className="status-dot" />
+              Activity is saved for {overview?.activity_retention_days ?? 180} days
+            </div>
           </div>
         </header>
 

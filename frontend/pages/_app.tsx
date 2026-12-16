@@ -203,7 +203,7 @@ export default function App({ Component, pageProps }: AppProps) {
     .slice(0, 2)
     .map((part) => part[0].toUpperCase())
     .join("");
-  const isAdminPortal = user.is_admin && router.pathname === "/admin";
+  const isAdminPortal = user.is_admin && isAdminRoute;
 
   return (
     <AuthProvider
@@ -245,12 +245,20 @@ export default function App({ Component, pageProps }: AppProps) {
           </div>
           <nav className="nav-list">
             {isAdminPortal ? (
-              <Link
-                href="/admin"
-                className="nav-item active"
-              >
-                Admin overview
-              </Link>
+              <>
+                <Link
+                  href="/admin"
+                  className={`nav-item ${router.pathname === "/admin" ? "active" : ""}`}
+                >
+                  Admin overview
+                </Link>
+                <Link
+                  href="/admin/work-items"
+                  className={`nav-item ${router.pathname === "/admin/work-items" ? "active" : ""}`}
+                >
+                  Project status
+                </Link>
+              </>
             ) : (
               <>
                 <Link

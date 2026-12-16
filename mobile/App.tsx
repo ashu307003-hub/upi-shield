@@ -13,6 +13,7 @@ import {
 } from "react-native";
 import {
   AdminOverview,
+  AdminWorkItem,
   AdminUser,
   AdminEvent,
   Analyst,
@@ -104,6 +105,8 @@ export default function App() {
     overview: AdminOverview;
     users: AdminUser[];
     events: AdminEvent[];
+    work_items: AdminWorkItem[];
+    work_items_as_of: string;
   } | null>(null);
   const [screenLoading, setScreenLoading] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -1163,6 +1166,70 @@ function InfoRow({ label, value }: { label: string; value: string | null | undef
   );
 }
 
+const workStatusLabels: Record<AdminWorkItem["status"], string> = {
+  complete: "Complete",
+  implemented: "Implemented",
+  open: "Open",
+  in_progress: "In progress",
+  blocked: "Blocked",
+  needs_verification: "Needs verification",
+  audit: "Needs audit",
+};
+
+const verificationLabels: Record<AdminWorkItem["verification"], string> = {
+  confirmed: "Confirmed",
+  partial: "Partly verified",
+  pending: "Not yet verified",
+  blocked: "Verification blocked",
+};
+
+function AdminWorkItemCard({ item }: { item: AdminWorkItem }) {
+  return (
+    <View style={styles.workItem}>
+      <Text style={styles.workItemTitle}>{item.title}</Text>
+      <Text style={styles.workItemMeta}>
+        {item.area}
+        {item.priority ? ` · ${item.priority.toUpperCase()} priority` : ""}
+        {` · ${workStatusLabels[item.status]} · ${verificationLabels[item.verification]}`}
+      </Text>
+      <Text style={styles.bodyText}>{item.summary}</Text>
+      <Text style={styles.workSectionLabel}>Evidence and status basis</Text>
+      <Text style={styles.workCriteria}>{item.evidence}</Text>
+      <Text style={styles.workSectionLabel}>
+        {item.kind === "completed" ? "Completion details" : "Next steps / acceptance criteria"}
+      </Text>
+      {item.acceptance_criteria.map((criterion) => (
+        <View key={criterion} style={styles.workCriteriaRow}>
+          <View style={styles.workCriteriaBullet} />
+          <Text style={styles.workCriteria}>{criterion}</Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function AdminWorkItemGroup({
+  title,
+  items,
+}: {
+  title: string;
+  items: AdminWorkItem[];
+}) {
+  return (
+    <View style={styles.workGroup}>
+      <View style={styles.rowBetween}>
+        <Text style={styles.workGroupTitle}>{title}</Text>
+        <Text style={styles.workGroupCount}>{items.length}</Text>
+      </View>
+      {items.length > 0 ? (
+        items.map((item) => <AdminWorkItemCard item={item} key={item.id} />)
+      ) : (
+        <Text style={styles.bodyText}>No items in this section.</Text>
+      )}
+    </View>
+  );
+}
+
 function AdminView({
   data,
 }: {
@@ -1170,6 +1237,8 @@ function AdminView({
     overview: AdminOverview;
     users: AdminUser[];
     events: AdminEvent[];
+    work_items: AdminWorkItem[];
+    work_items_as_of: string;
   } | null;
 }) {
   if (!data) {
@@ -1180,7 +1249,10 @@ function AdminView({
       </View>
     );
   }
-  const { overview, users, events } = data;
+  const { overview, users, events, work_items, work_items_as_of } = data;
+  const completedItems = work_items.filter((item) => item.kind === "completed");
+  const featureItems = work_items.filter((item) => item.kind === "feature");
+  const followUpItems = work_items.filter((item) => item.kind === "follow_up");
   return (
     <>
       <View style={styles.welcomeCard}>
@@ -1189,6 +1261,19 @@ function AdminView({
         <Text style={styles.bodyText}>
           Account totals, sign-ins, website checks, and recent activity.
         </Text>
+      </View>
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>Project status</Text>
+        <Text style={styles.bodyText}>
+          Completed work, product features, and remaining follow-ups. Status
+          reviewed {work_items_as_of}.
+        </Text>
+        <Text style={styles.workStatusNote}>
+          Implemented means code is present; verification is tracked separately.
+        </Text>
+        <AdminWorkItemGroup title="Completed work" items={completedItems} />
+        <AdminWorkItemGroup title="Feature inventory" items={featureItems} />
+        <AdminWorkItemGroup title="Remaining work" items={followUpItems} />
       </View>
       <View style={styles.statsRow}>
         <Stat label="Accounts" value={overview.accounts.total} />
@@ -1541,6 +1626,49 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   cardTitle: { color: colors.text, fontSize: 17, fontWeight: "800" },
+  workItem: {
+    marginTop: 16,
+    paddingTop: 14,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  workGroup: {
+    marginTop: 18,
+    paddingTop: 14,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  workGroupTitle: { color: colors.text, fontSize: 14, fontWeight: "800" },
+  workGroupCount: { color: colors.muted, fontSize: 11, fontWeight: "700" },
+  workItemTitle: { color: colors.text, fontSize: 14, fontWeight: "800", lineHeight: 20 },
+  workItemMeta: {
+    color: colors.muted,
+    fontSize: 10,
+    fontWeight: "700",
+    marginTop: 5,
+    textTransform: "capitalize",
+  },
+  workStatusNote: { color: colors.muted, fontSize: 11, lineHeight: 17, marginTop: 7 },
+  workSectionLabel: {
+    color: colors.text,
+    fontSize: 11,
+    fontWeight: "700",
+    marginTop: 10,
+  },
+  workCriteriaRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 8,
+    marginTop: 7,
+  },
+  workCriteriaBullet: {
+    width: 5,
+    height: 5,
+    marginTop: 7,
+    borderRadius: 3,
+    backgroundColor: colors.mint,
+  },
+  workCriteria: { flex: 1, color: colors.muted, fontSize: 12, lineHeight: 18 },
   welcomeCard: {
     padding: 20,
     borderWidth: 1,

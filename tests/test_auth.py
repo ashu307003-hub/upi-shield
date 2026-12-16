@@ -2121,6 +2121,51 @@ class AuthenticationRouteTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 403)
 
+    def test_admin_work_items_reject_non_allowlisted_users(self):
+        user = SimpleNamespace(email="another.member@gmail.com")
+        with patch(
+            "backend.main.get_current_user",
+            new_callable=AsyncMock,
+            return_value=user,
+        ):
+            response = self.client.get("/admin/work-items")
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_owner_can_read_admin_work_items(self):
+        owner = SimpleNamespace(email="upisheild03@gmail.com")
+        with patch(
+            "backend.main.get_current_user",
+            new_callable=AsyncMock,
+            return_value=owner,
+        ):
+            response = self.client.get("/admin/work-items")
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(payload["as_of"], "2026-12-16")
+        self.assertTrue(payload["items"])
+        self.assertTrue(
+            all(
+                {
+                    "id",
+                    "title",
+                    "area",
+                    "kind",
+                    "priority",
+                    "status",
+                    "verification",
+                    "summary",
+                    "evidence",
+                    "acceptance_criteria",
+                }
+                <= item.keys()
+                for item in payload["items"]
+            )
+        )
+        self.assertIn("feature", {item["kind"] for item in payload["items"]})
+        self.assertIn("follow_up", {item["kind"] for item in payload["items"]})
+
     def test_admin_login_rejects_other_accounts_before_mfa(self):
         user = SimpleNamespace(email="another.member@gmail.com")
         with (
