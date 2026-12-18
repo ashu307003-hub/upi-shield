@@ -226,21 +226,22 @@ the API deploys, check `https://<api-service>.onrender.com/health`, then set
 mobile API and web origins in `mobile/.env` before building the APK; users do
 not enter endpoint addresses in the app.
 
-To build a personal-test APK on Windows with Android Studio and its SDK installed:
+To build a debug-signed testing APK on Windows with Android Studio and its SDK installed:
 
 ```powershell
 cd mobile
 npm install
 $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
-npm run build:android:release
+npm run build:android:debug
 ```
 
 The APK is written to
-`mobile\android\app\build\outputs\apk\release\app-release.apk`. It is signed
-with the local Android debug key for personal testing only. Do not distribute
-this APK publicly; a production release requires a private signing key and a
-secure distribution channel. Install it on a connected Android phone with
+`mobile\android\app\build\outputs\apk\debug\app-debug.apk`. The public GitHub
+demo release is debug-signed for testing only; its signature does not verify
+publisher identity, and it is not a production or Play Store release. Do not
+use it for payments. Production distribution requires a private signing key
+and a secure distribution channel. Install it on a connected Android phone with
 `adb install -r` and that path, or copy the APK to the phone and open it.
 
 For local SMTP testing with Mailpit, keep `EMAIL_PROVIDER=smtp` and configure

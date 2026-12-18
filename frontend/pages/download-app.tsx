@@ -2,7 +2,7 @@ import Head from "next/head";
 import Link from "next/link";
 
 const androidDemoUrl =
-  "https://github.com/ashu307003-hub/upi-shield/releases/download/android-demo-v1.0.0/app-release.apk";
+  "https://github.com/ashu307003-hub/upi-shield/releases/download/android-demo-v1.1.0/app-debug.apk";
 
 export default function DownloadAppPage() {
   return (
@@ -35,8 +35,8 @@ export default function DownloadAppPage() {
             </Link>
           </div>
           <p className="guide-next-step">
-            Payment screenshot review is available on the website. The current
-            public Android demo does not include this feature yet.
+            Version 1.1.0 includes payment screenshot review. It checks visible
+            wording only and cannot confirm that funds arrived.
           </p>
         </header>
 
@@ -66,7 +66,7 @@ export default function DownloadAppPage() {
               <p>
                 SHA-256:{" "}
                 <code>
-                  BCC2BD8E7FB2A05825A47403198E4DC507A7A117E5D9F51093BF5FBC9B0CF0CC
+                  FB873697EE31DF48E8DF7475C022B9D978B93847B69F5DC2E05E3EBBB9300EF6
                 </code>
               </p>
             </div>
@@ -87,9 +87,10 @@ export default function DownloadAppPage() {
         <aside className="guide-safety-note">
           <h2>Before installing</h2>
           <p>
-            Do not use this demo build for payments or treat its assessment as
-            a guarantee. A production-signed release and real-device
-            installation test are still outstanding.
+            This debug-signed build is for testing only; its signature does not
+            verify publisher identity. Do not use it for payments or treat an
+            assessment as a guarantee. Production signing and a real-device
+            installation test remain outstanding.
           </p>
         </aside>
       </main>
