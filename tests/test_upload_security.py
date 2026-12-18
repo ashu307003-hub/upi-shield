@@ -7,6 +7,7 @@ from fastapi import HTTPException
 from PIL import Image
 
 from backend.main import (
+    app,
     _read_limited_upload,
     _validate_screenshot_content,
     inspect_app,
@@ -49,6 +50,19 @@ class UploadSecurityTests(unittest.IsolatedAsyncioTestCase):
 
         with self.assertRaises(HTTPException):
             _validate_screenshot_content(b"not an image", "image/png")
+
+    def test_screenshot_upload_does_not_require_a_website_address(self):
+        operation = app.openapi()["paths"]["/analyze-upload"]["post"]
+        schema_ref = operation["requestBody"]["content"]["multipart/form-data"][
+            "schema"
+        ]["$ref"]
+        schema_name = schema_ref.rsplit("/", 1)[-1]
+        required_fields = app.openapi()["components"]["schemas"][schema_name][
+            "required"
+        ]
+
+        self.assertIn("screenshot", required_fields)
+        self.assertNotIn("url", required_fields)
 
     async def test_non_admin_cannot_inspect_server_apk_paths(self):
         with patch("backend.main._is_admin_user", return_value=False):

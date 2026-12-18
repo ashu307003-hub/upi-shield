@@ -2184,12 +2184,12 @@ async def mobile_capture_and_detect(
 async def analyze_uploaded_screenshot(
     request: Request,
     access: AnalystUser | None = Depends(require_api_key),
-    url: str = Form(...),
+    url: str = Form(""),
     brand_keywords: str = Form(""),
     screenshot: UploadFile = File(...),
 ) -> DetectionResponse:
 
-    if not url.startswith(
+    if url and not url.startswith(
         ("http://", "https://")
     ):
         raise HTTPException(

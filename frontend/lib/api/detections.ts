@@ -11,7 +11,6 @@ export const detectionsApi = {
 
   capture: <T,>(body: {
     url: string;
-    brand_keywords: string[];
   }) =>
     apiRequest<T>("/captures", {
       method: "POST",

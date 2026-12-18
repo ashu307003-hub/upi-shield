@@ -304,9 +304,13 @@ export default function Admin() {
                         {verdictLabel(detection.verdict)}
                       </span>
                       <strong>Risk score: {(Number(detection.score) * 100).toFixed(0)} / 100</strong>
-                      <a href={detection.url} target="_blank" rel="noreferrer">
-                        {detection.url}
-                      </a>
+                      {detection.url ? (
+                        <a href={detection.url} target="_blank" rel="noreferrer">
+                          {detection.url}
+                        </a>
+                      ) : (
+                        <span>Screenshot-only upload</span>
+                      )}
                       <small>{formatDate(detection.created_at)} · #{detection.id}</small>
                       <details className="admin-evidence-details">
                         <summary>More check details</summary>

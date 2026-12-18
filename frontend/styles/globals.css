@@ -455,6 +455,11 @@ select {
   align-items: end;
 }
 
+.analyzer-form.capture-form,
+.analyzer-form.screenshot-upload-form {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
 .analyzer-form label {
   color: var(--muted);
   font-size: 10px;
@@ -852,6 +857,11 @@ select {
     grid-template-columns: 1fr 1fr;
   }
 
+  .analyzer-form.capture-form,
+  .analyzer-form.screenshot-upload-form {
+    grid-template-columns: 1fr;
+  }
+
   .dashboard-grid {
     grid-template-columns: 1fr 1fr;
   }
@@ -915,6 +925,11 @@ select {
   }
 
   .analyzer-form {
+    grid-template-columns: 1fr;
+  }
+
+  .analyzer-form.capture-form,
+  .analyzer-form.screenshot-upload-form {
     grid-template-columns: 1fr;
   }
 

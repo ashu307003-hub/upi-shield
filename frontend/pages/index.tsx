@@ -55,14 +55,9 @@ export default function Home() {
   const [healthError, setHealthError] = useState(false);
 
   const [url, setUrl] = useState("");
-  const [keywords, setKeywords] = useState("upi,payment,otp,pin");
   const [captureLoading, setCaptureLoading] = useState(false);
   const [captureMessage, setCaptureMessage] = useState("");
 
-  const [analysisUrl, setAnalysisUrl] = useState("");
-  const [analysisKeywords, setAnalysisKeywords] = useState(
-    "upi,payment,otp,pin"
-  );
   const [analysisFile, setAnalysisFile] = useState<File | null>(null);
   const [analysisLoading, setAnalysisLoading] = useState(false);
   const [analysisMessage, setAnalysisMessage] = useState("");
@@ -207,11 +202,7 @@ export default function Home() {
 
     try {
       const p = await detectionsApi.capture<Detection>({
-          url,
-          brand_keywords: keywords
-            .split(",")
-            .map((x) => x.trim())
-            .filter(Boolean),
+        url,
       });
 
       setCaptureMessage(
@@ -236,8 +227,8 @@ export default function Home() {
   async function analyze(e: FormEvent) {
     e.preventDefault();
 
-    if (!analysisFile || !analysisUrl) {
-      setAnalysisMessage("Add the website address and choose a screenshot.");
+    if (!analysisFile) {
+      setAnalysisMessage("Choose a screenshot first.");
       return;
     }
 
@@ -246,8 +237,6 @@ export default function Home() {
 
     const form = new FormData();
 
-    form.append("url", analysisUrl);
-    form.append("brand_keywords", analysisKeywords);
     form.append("screenshot", analysisFile);
 
     try {
@@ -1009,7 +998,7 @@ export default function Home() {
         </p>
 
         <form
-          className="analyzer-form"
+          className="analyzer-form capture-form"
           onSubmit={capture}
         >
           <label>
@@ -1026,20 +1015,6 @@ export default function Home() {
               }
             />
           </label>
-
-          <label>
-            Brand names or payment words
-
-            <input
-              className="input"
-              value={keywords}
-              onChange={(e) =>
-                setKeywords(e.target.value)
-              }
-            />
-          </label>
-
-          <div />
 
           <button
             className="button primary"
@@ -1076,37 +1051,9 @@ export default function Home() {
         </p>
 
         <form
-          className="analyzer-form"
+          className="analyzer-form screenshot-upload-form"
           onSubmit={analyze}
         >
-          <label>
-            Website address
-
-            <input
-              className="input"
-              type="url"
-              required
-              value={analysisUrl}
-              onChange={(e) =>
-                setAnalysisUrl(e.target.value)
-              }
-            />
-          </label>
-
-          <label>
-            Brand names or payment words
-
-            <input
-              className="input"
-              value={analysisKeywords}
-              onChange={(e) =>
-                setAnalysisKeywords(
-                  e.target.value
-                )
-              }
-            />
-          </label>
-
           <label>
             Screenshot
 
@@ -1270,7 +1217,7 @@ export default function Home() {
                     <Link
                       href={`/detail/${d.id}`}
                     >
-                      {d.url}
+                      {d.url || "Screenshot-only upload"}
                     </Link>
 
                     <small>
