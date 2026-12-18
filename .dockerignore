@@ -25,7 +25,6 @@ data/discovered/
 data/reports/
 data/private_ids/
 data/test-pages/
-data/labels.csv
 data/*.log
 *.apk
 *.db

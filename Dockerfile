@@ -40,6 +40,8 @@ RUN python -m playwright install --with-deps chromium
 COPY backend/ ./backend/
 COPY brands/ ./brands/
 COPY data/seeds.txt ./data/seeds.txt
+COPY data/labels.csv ./data/labels.csv
+COPY data/evaluation/ ./data/evaluation/
 
 RUN mkdir -p data/captures data/evidence data/reports data/discovered data/private_ids
 
