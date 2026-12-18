@@ -2,7 +2,7 @@ import Head from "next/head";
 import Link from "next/link";
 
 const androidDemoUrl =
-  "https://github.com/ashu307003-hub/upi-shield/releases/download/android-demo-v1.1.1/app-debug.apk";
+  "https://github.com/ashu307003-hub/upi-shield/releases/download/android-demo-v1.1.2/app-release.apk";
 
 export default function DownloadAppPage() {
   return (
@@ -35,9 +35,10 @@ export default function DownloadAppPage() {
             </Link>
           </div>
           <p className="guide-next-step">
-            Version 1.1.1 (version code 3) includes payment screenshot review.
-            The APK is about 84 MB. It checks visible wording only and cannot
-            confirm that funds arrived.
+            Version 1.1.2 (version code 4) includes payment screenshot review.
+            The APK is about 43 MB. It checks visible wording only and cannot
+            confirm that funds arrived. The earlier v1.1.1 APK is missing its
+            JavaScript bundle; use this corrected release.
           </p>
         </header>
 
@@ -67,7 +68,7 @@ export default function DownloadAppPage() {
               <p>
                 SHA-256:{" "}
                 <code>
-                  395BF45BFDF1E27195B6FA125EE5C402505A218C9B404CB4E3ECDC9770A2651B
+                  1361BDF2E5F52FE56721EAFFC0BD454D2AE8F55A009FCDE316D2B24F954BC893
                 </code>
               </p>
             </div>
@@ -90,8 +91,9 @@ export default function DownloadAppPage() {
           <p>
             This debug-signed build is for testing only; its signature does not
             verify publisher identity. Do not use it for payments or treat an
-            assessment as a guarantee. Production signing and a real-device
-            installation test remain outstanding.
+            assessment as a guarantee. The release was installed and launched
+            on a test phone; production signing and interactive feature checks
+            remain outstanding.
           </p>
         </aside>
       </main>
