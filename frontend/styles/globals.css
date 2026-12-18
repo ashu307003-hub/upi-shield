@@ -1,20 +1,21 @@
 @import url("https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap");
 
 :root {
-  --bg: #f0f1eb;
-  --panel: #f8f8f4;
-  --panel-2: #e6e9e0;
-  --border: #d2d7cd;
-  --text: #222b23;
-  --muted: #626d63;
-  --primary: #315a40;
-  --cyan: var(--primary);
-  --red: #a9443d;
-  --amber: #91621f;
-  --green: #3c694a;
-  --line: #d2d7cd;
-  --ink: #222b23;
-  --skeleton: #e0e3db;
+  color-scheme: dark;
+  --bg: #090f13;
+  --panel: #111a20;
+  --panel-2: #17232a;
+  --border: #2b3a42;
+  --text: #e6efec;
+  --muted: #9aacae;
+  --primary: #c8ff4d;
+  --cyan: #45e6d0;
+  --red: #ff7180;
+  --amber: #ffc15a;
+  --green: #b6f36a;
+  --line: #2b3a42;
+  --ink: #e6efec;
+  --skeleton: #24333b;
 }
 
 * {
@@ -3769,4 +3770,477 @@ select {
   padding: 14px 0;
   border-top: 1px solid var(--border);
   overflow-wrap: anywhere;
+}
+
+/* CYBERPUNK THEME */
+::selection {
+  color: #090f13;
+  background: var(--cyan);
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+}
+
+button,
+input,
+select,
+textarea {
+  color-scheme: dark;
+}
+
+a {
+  text-underline-offset: 3px;
+}
+
+:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 3px;
+}
+
+.app-shell {
+  background: var(--bg);
+}
+
+.sidebar {
+  background: #0c1419;
+  border-color: var(--border);
+}
+
+.brand-mark,
+.sidebar-collapsed .sidebar .brand {
+  border-radius: 4px;
+}
+
+.workspace-label,
+.eyebrow,
+.score,
+.mono {
+  color: var(--cyan);
+}
+
+.nav-item {
+  border-radius: 3px;
+}
+
+.nav-item:hover,
+.nav-item.active {
+  color: var(--primary);
+  background: #c8ff4d12;
+}
+
+.system-status {
+  color: var(--muted);
+}
+
+.status-dot {
+  box-shadow: 0 0 8px #b6f36a70;
+}
+
+.avatar {
+  color: var(--primary);
+  background: #c8ff4d18;
+  border: 1px solid #c8ff4d38;
+  border-radius: 4px;
+}
+
+.main-content {
+  color: var(--text);
+}
+
+.page-header h1,
+.page-header h2,
+.toolbar h2 {
+  color: var(--text);
+}
+
+.stat-card,
+.panel,
+.admin-metric,
+.admin-section,
+.admin-work-item,
+.admin-evidence-card,
+.profile-section,
+.profile-document,
+.verification-card,
+.guide-item,
+.community-panel,
+.community-alert,
+.moderation-card {
+  color: var(--text);
+  background: var(--panel);
+  border-color: var(--border);
+  border-radius: 4px;
+}
+
+.stat-card {
+  border-top-color: var(--cyan);
+}
+
+.stat-label,
+.stat-note,
+.report-hint {
+  letter-spacing: 0.045em;
+}
+
+.stat-note {
+  color: var(--green);
+}
+
+.stat-note.warning,
+.badge.suspicious {
+  color: var(--amber);
+}
+
+.button,
+.account-actions button {
+  border-color: var(--border);
+  border-radius: 3px;
+  color: var(--text);
+  background: #111a20;
+}
+
+.button:hover:not(:disabled),
+.account-actions button:hover {
+  border-color: var(--cyan);
+  color: var(--cyan);
+  background: #45e6d00d;
+}
+
+.button.primary,
+.login-submit {
+  border-color: var(--primary);
+  color: #10160b;
+  background: var(--primary);
+  font-weight: 800;
+}
+
+.button.primary:hover:not(:disabled),
+.login-submit:hover:not(:disabled) {
+  border-color: #ddff9c;
+  color: #090f13;
+  background: #ddff9c;
+}
+
+.input,
+.select,
+.login-input-wrap,
+.account-type-select {
+  border-color: var(--border);
+  border-radius: 3px;
+  color: var(--text);
+  background: #0c1419;
+}
+
+.input::placeholder,
+.login-input-wrap input::placeholder {
+  color: #73878b;
+}
+
+.input:focus,
+.select:focus,
+.login-input-wrap:focus-within,
+.account-type-select:focus {
+  border-color: var(--cyan);
+  box-shadow: 0 0 0 2px #45e6d01f;
+}
+
+.login-input-wrap input,
+.login-form > label,
+.login-password-heading label {
+  color: var(--text);
+}
+
+.input option,
+.select option,
+.account-type-select option {
+  color: var(--text);
+  background: var(--panel);
+}
+
+.file-input::file-selector-button,
+.login-file-input-wrap input::file-selector-button {
+  margin-right: 10px;
+  padding: 8px 11px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  color: var(--cyan);
+  background: var(--panel-2);
+  cursor: pointer;
+}
+
+.data-table th,
+.admin-table th {
+  color: var(--cyan);
+  background: #0c1419;
+}
+
+.data-table td,
+.admin-table td {
+  border-color: var(--border);
+}
+
+.data-table tbody tr:hover,
+.admin-table tbody tr:hover {
+  background: #45e6d008;
+}
+
+.badge {
+  border-radius: 3px;
+  background: #45e6d012;
+}
+
+.badge.benign {
+  color: var(--green);
+  background: #b6f36a12;
+}
+
+.badge.suspicious {
+  background: #ffc15a12;
+}
+
+.badge.phishing {
+  color: var(--red);
+  background: #ff718012;
+}
+
+.risk-bar {
+  background: #26363e;
+}
+
+.capture-placeholder {
+  border-color: #45e6d066;
+  color: var(--muted);
+  background: #0c1419;
+}
+
+.payment-review-result,
+.report-preview {
+  border-color: var(--border);
+  border-radius: 4px;
+  color: var(--text);
+  background: #0c1419;
+}
+
+.report-preview-kicker,
+.report-preview-result small,
+.report-preview-evidence span,
+.report-preview-note {
+  color: var(--muted);
+}
+
+.report-preview-label {
+  border-color: var(--border);
+  color: var(--cyan);
+  background: #45e6d012;
+}
+
+.report-preview-result {
+  border-color: var(--border);
+}
+
+.report-preview-score {
+  color: var(--primary);
+}
+
+.report-preview-evidence > div {
+  border-color: var(--border);
+}
+
+.report-preview-evidence strong {
+  color: var(--text);
+}
+
+.login-page,
+.login-panel {
+  background: var(--bg);
+}
+
+.login-showcase {
+  color: var(--text);
+  background: #0d171c;
+  border-right: 1px solid var(--border);
+}
+
+.login-brand,
+.login-mobile-brand {
+  color: var(--text);
+}
+
+.login-brand .brand-mark,
+.login-mobile-brand .brand-mark {
+  border-color: var(--cyan);
+  color: var(--cyan);
+  border-radius: 4px;
+}
+
+.login-brand strong,
+.login-mobile-brand strong,
+.showcase-copy h1 span,
+.login-mobile-brand strong {
+  color: var(--primary);
+}
+
+.showcase-eyebrow,
+.showcase-footer,
+.secure-label,
+.secure-label svg,
+.login-card-kicker,
+.password-toggle,
+.login-switch button,
+.login-switch a,
+.verification-back {
+  color: var(--cyan);
+}
+
+.showcase-copy p,
+.login-intro,
+.login-switch,
+.login-legal,
+.password-note,
+.password-hint,
+.auth-loading {
+  color: var(--muted);
+}
+
+.login-card h2,
+.verification-card h1 {
+  color: var(--text);
+}
+
+.login-form > label,
+.login-password-heading label,
+.verification-card p strong {
+  color: var(--text);
+}
+
+.login-input-wrap {
+  min-height: 48px;
+}
+
+.login-error,
+.community-error,
+.error-box,
+.payment-review-error {
+  border-color: #ff71804d;
+  color: #ff9aa4;
+  background: #ff718012;
+}
+
+.login-error span {
+  color: #090f13;
+  background: var(--red);
+}
+
+.login-legal a,
+.legal-page-links,
+.provider-source,
+.provider-reference a,
+.community-alert a,
+.official-source-list a,
+.moderation-meta a {
+  color: var(--cyan);
+}
+
+.legal-draft-notice,
+.guide-safety-note {
+  border-color: #ffc15a50;
+  color: var(--text);
+  background: #ffc15a0d;
+}
+
+.legal-document p,
+.guide-header > p,
+.guide-item p,
+.guide-safety-note p,
+.community-intro,
+.community-alert p,
+.profile-document p,
+.profile-muted {
+  color: var(--muted);
+}
+
+.guide-step,
+.guide-item .guide-next-step {
+  color: var(--primary);
+}
+
+.community-checkbox {
+  color: var(--muted);
+}
+
+.community-checkbox input {
+  accent-color: var(--primary);
+}
+
+.community-success,
+.verification-success {
+  border-color: #b6f36a4d;
+  color: var(--green);
+  background: #b6f36a10;
+}
+
+.community-error {
+  color: #ff9aa4;
+}
+
+.profile-type-badge {
+  border-color: #b6f36a50;
+  color: var(--green);
+  background: #b6f36a10;
+}
+
+.verification-icon {
+  border-color: #45e6d050;
+  color: var(--cyan);
+  background: #45e6d010;
+}
+
+.verification-card {
+  border-color: var(--border);
+}
+
+.admin-status,
+.admin-work-priority,
+.admin-work-status,
+.admin-work-verification {
+  border-radius: 3px;
+}
+
+.empty,
+.error-box {
+  background: var(--panel);
+}
+
+.sidebar-toggle {
+  border-radius: 3px;
+  color: var(--primary);
+  background: var(--panel);
+}
+
+.sidebar-toggle:hover {
+  color: #090f13;
+  background: var(--primary);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .button,
+  .nav-item,
+  .input,
+  .select {
+    transition: color 140ms ease, background-color 140ms ease,
+      border-color 140ms ease, box-shadow 140ms ease;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
