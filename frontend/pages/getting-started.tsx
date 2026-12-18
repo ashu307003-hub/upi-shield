@@ -90,6 +90,18 @@ export default function GettingStartedPage() {
             separate trusted channel.
           </p>
         </aside>
+
+        <section className="guide-actions" aria-label="More UPI Shield resources">
+          <Link href="/about" className="button">
+            About UPI Shield
+          </Link>
+          <Link href="/alerts" className="button">
+            Source-linked scam advisories
+          </Link>
+          <Link href="/community" className="button">
+            Share feedback or report a scam
+          </Link>
+        </section>
       </main>
     </>
   );

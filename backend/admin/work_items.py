@@ -297,6 +297,30 @@ ADMIN_WORK_ITEMS: tuple[AdminWorkItem, ...] = (
         ),
     },
     {
+        "id": "feature-community-safety",
+        "title": "Community feedback, private reports, and scam advisories",
+        "area": "Community safety",
+        "kind": "feature",
+        "priority": None,
+        "status": "implemented",
+        "verification": "partial",
+        "summary": (
+            "The public site accepts feedback and private scam reports, displays "
+            "only consented and moderator-approved feedback, and publishes "
+            "HTTPS-source-linked advisories. Confirmed subscribers receive an "
+            "email when an advisory is published; there is no scheduled daily digest."
+        ),
+        "evidence": (
+            "Community API, public pages, admin moderation tools, mobile Guide "
+            "links, privacy and terms updates, and focused backend tests are present."
+        ),
+        "acceptance_criteria": (
+            "Configure and verify production email delivery for confirmation and alert messages.",
+            "Verify moderation, private evidence access, subscription, and unsubscribe in production.",
+            "Define community-submission and evidence retention before launch.",
+        ),
+    },
+    {
         "id": "completed-black-box-plan",
         "title": "Black-box test plan documentation",
         "area": "Quality documentation",

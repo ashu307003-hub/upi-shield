@@ -38,6 +38,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .admin.work_items import ADMIN_WORK_ITEMS
+from .community import create_community_routers
 from .auth import (
     SESSION_COOKIE_NAME,
     SESSION_TTL,
@@ -1354,6 +1355,11 @@ async def require_admin(request: Request) -> AnalystUser:
     if not _is_admin_user(user):
         raise HTTPException(status_code=403, detail="Admin access is required")
     return user
+
+
+community_router, admin_community_router = create_community_routers(require_admin)
+app.include_router(community_router)
+app.include_router(admin_community_router)
 
 
 @app.get("/admin/work-items")

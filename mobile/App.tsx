@@ -1041,6 +1041,7 @@ function LoadingCard({ label }: { label: string }) {
 }
 
 function GettingStartedView() {
+  const [linkError, setLinkError] = useState("");
   const steps = [
     {
       title: "Analyze a website",
@@ -1096,6 +1097,42 @@ function GettingStartedView() {
           payment as part of a check. Verify payment requests with the intended
           recipient through a separate trusted channel.
         </Text>
+      </View>
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>Learn more and share feedback</Text>
+        <Text style={styles.bodyText}>
+          Open the UPI Shield website for product guidance, verified scam
+          advisories, and private feedback or scam-report forms.
+        </Text>
+        {[
+          { label: "About UPI Shield", path: "/about" },
+          { label: "Scam advisories", path: "/alerts" },
+          { label: "Feedback and scam reports", path: "/community" },
+        ].map((item) => (
+          <Pressable
+            key={item.path}
+            style={[styles.button, styles.buttonSecondary]}
+            onPress={() => {
+              setLinkError("");
+              if (!mobileEndpoints.webUrl) {
+                setLinkError("The website address is not configured for this app.");
+                return;
+              }
+              void Linking.openURL(`${mobileEndpoints.webUrl}${item.path}`).catch(
+                () => setLinkError("Could not open the website. Check your connection and try again."),
+              );
+            }}
+          >
+            <Text style={[styles.buttonText, styles.buttonSecondaryText]}>
+              {item.label}
+            </Text>
+          </Pressable>
+        ))}
+        {linkError ? (
+          <Text accessibilityRole="alert" style={styles.errorText}>
+            {linkError}
+          </Text>
+        ) : null}
       </View>
     </>
   );
@@ -1705,6 +1742,7 @@ const styles = StyleSheet.create({
   },
   multiline: { minHeight: 106, textAlignVertical: "top", marginTop: 16, marginBottom: 14 },
   hint: { color: colors.muted, fontSize: 12, lineHeight: 18, marginTop: 9 },
+  errorText: { color: colors.red, fontSize: 12, lineHeight: 18, marginTop: 8 },
   bodyText: { color: colors.muted, fontSize: 14, lineHeight: 21, marginTop: 8 },
   muted: { color: colors.muted, fontSize: 14 },
   card: {

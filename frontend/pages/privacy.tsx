@@ -18,6 +18,10 @@ export default function PrivacyPolicy() {
             details or an uploaded student ID card.
             The service also handles URLs, screenshots, page evidence, analysis
             results, and application files submitted for authorized checks.
+            Community feedback can include an optional display name and contact
+            email. Private scam reports can include an optional name, email,
+            website address, and image evidence. Newsletter subscriptions store
+            an email address, confirmation status, and unsubscribe state.
           </p>
         </section>
 
@@ -66,15 +70,29 @@ export default function PrivacyPolicy() {
             identify the actual providers and any cross-border processing for
             its deployment before launch.
           </p>
+          <p>
+            Feedback and scam reports are queued for administrator review.
+            Report text and image evidence are not part of the public showcase.
+            A feedback item is displayed publicly only when the submitter opts
+            in and an administrator approves moderator-edited text. Scam
+            advisories are published separately and include an HTTPS source
+            selected by an administrator. Confirmed newsletter subscribers
+            receive email when an advisory is published; emails include an
+            unsubscribe link. The service does not currently define an
+            automatic retention period for community submissions or
+            newsletter records.
+          </p>
         </section>
 
         <section>
           <h2>Your choices and requests</h2>
           <p>
             You can sign out to end the current web session. This application
-            does not currently provide self-service account or evidence
-            deletion. Contact the operator to ask about access, correction, or
-            deletion requests and applicable retention requirements.
+            does not currently provide self-service account, submission, or
+            evidence deletion. You can unsubscribe from email updates through
+            the link in an advisory email. Contact the operator to ask about
+            access, correction, or deletion requests and applicable retention
+            requirements.
           </p>
           <p>
             Privacy contact:{" "}

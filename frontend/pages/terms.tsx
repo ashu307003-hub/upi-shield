@@ -53,6 +53,25 @@ export default function TermsOfService() {
         </section>
 
         <section>
+          <h2>Community submissions and advisories</h2>
+          <p>
+            Do not include UPI PINs, passwords, one-time codes, complete account
+            details, or other sensitive information in feedback or reports.
+            Submit only material you are authorized to share. Reports are
+            private submissions for review, not public accusations or a
+            replacement for contacting your bank or the appropriate official
+            reporting service. Community advisories are informational,
+            source-linked, and may be incomplete or delayed.
+          </p>
+          <p>
+            Feedback is shown publicly only with your explicit permission and
+            after administrator review. By requesting newsletter updates, you
+            agree to receive email when a new source-verified advisory is
+            published; you can unsubscribe using the link in each email.
+          </p>
+        </section>
+
+        <section>
           <h2>Availability and operator details</h2>
           <p>
             Features depend on the service operator’s deployment and may be

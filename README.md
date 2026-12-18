@@ -359,6 +359,32 @@ evidence is served as a download rather than executable page content.
   `checks`, `brands`, `evaluation`, or `connections` for a section report
 - `GET /detections/{id}` — evidence detail
 - `GET /detections/{id}/report` — PDF evidence report
+- `POST /community/feedback` — submit private product feedback
+- `POST /community/scam-reports` — submit a private report with optional image evidence
+- `GET /community/showcase` — list feedback explicitly approved for public display
+- `GET /community/alerts` — list moderator-published, source-linked advisories
+- `POST /community/newsletter/subscribe` — request an email subscription
+- `POST /community/newsletter/confirm` — confirm an email subscription
+- `POST /community/newsletter/unsubscribe` — unsubscribe using the email token
+- `/admin/community/*` — owner-only submission review, evidence, and alert publishing
+
+### Community feedback and advisories
+
+The public website provides `/about`, `/community`, and `/alerts`; the
+authenticated admin portal has a Community moderation queue. Feedback stays
+private unless the sender opts in and an administrator publishes moderator-edited
+text. Scam reports and uploaded screenshots remain private; accepted JPEG, PNG,
+and WebP files are re-encoded as JPEG, and evidence is available only through
+the admin-only API. Uploaded images are limited to 4 MB and 16 megapixels.
+
+Administrators publish alerts only with an HTTPS source URL. Newsletter
+subscriptions use email confirmation and a signed unsubscribe link. Confirmed
+subscribers are emailed when an administrator publishes a new alert; there is
+no scheduled daily digest or claim of complete, real-time scam coverage.
+Configure the existing email provider, `MFA_ENCRYPTION_KEY`, and
+`FRONTEND_ORIGINS` for production use. Configure submission and evidence
+retention before launch; the application does not currently enforce an
+automatic retention period for these records.
 
 `POST /discover` accepts a `source` label of up to 100 characters (default:
 `analyst_report`). Custom labels are supported; surrounding whitespace is

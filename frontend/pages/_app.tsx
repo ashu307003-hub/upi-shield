@@ -37,6 +37,11 @@ export default function App({ Component, pageProps }: AppProps) {
     isPasswordResetPage ||
     router.pathname === "/getting-started" ||
     router.pathname === "/download-app" ||
+    router.pathname === "/about" ||
+    router.pathname === "/community" ||
+    router.pathname === "/alerts" ||
+    router.pathname === "/newsletter/confirm" ||
+    router.pathname === "/newsletter/unsubscribe" ||
     router.pathname === "/terms" ||
     router.pathname === "/privacy";
 
@@ -262,6 +267,12 @@ export default function App({ Component, pageProps }: AppProps) {
                 >
                   Project status
                 </Link>
+                <Link
+                  href="/admin/community"
+                  className={`nav-item ${router.pathname === "/admin/community" ? "active" : ""}`}
+                >
+                  Community moderation
+                </Link>
               </>
             ) : (
               <>
@@ -294,6 +305,15 @@ export default function App({ Component, pageProps }: AppProps) {
                   className={`nav-item ${router.pathname === "/download-app" ? "active" : ""}`}
                 >
                   Download Android app
+                </Link>
+                <Link href="/about" className="nav-item">
+                  About UPI Shield
+                </Link>
+                <Link href="/alerts" className="nav-item">
+                  Scam advisories
+                </Link>
+                <Link href="/community" className="nav-item">
+                  Feedback and reports
                 </Link>
                 {user.is_admin && (
                   <Link href="/admin" className="nav-item">
