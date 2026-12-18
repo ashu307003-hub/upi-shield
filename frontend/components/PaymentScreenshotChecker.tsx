@@ -33,10 +33,15 @@ export function PaymentScreenshotChecker() {
     try {
       setReview(await paymentsApi.checkScreenshot(formData));
     } catch (requestError) {
+      const isNetworkError =
+        requestError instanceof TypeError &&
+        /failed to fetch|networkerror|load failed/i.test(requestError.message);
       setError(
-        requestError instanceof Error
-          ? requestError.message
-          : "Could not review this payment screenshot. Try again."
+        isNetworkError
+          ? "Could not connect to UPI Shield. Check your internet connection, wait for the service to start, and try again. This screenshot was not reviewed."
+          : requestError instanceof Error
+            ? requestError.message
+            : "Could not review this payment screenshot. Try again."
       );
     } finally {
       setLoading(false);
@@ -67,7 +72,11 @@ export function PaymentScreenshotChecker() {
           />
         </label>
         <button className="button primary" disabled={!file || loading}>
-          {loading ? "Reviewing…" : "Review payment screenshot"}
+          {loading
+            ? "Reviewing…"
+            : file && error
+              ? "Try again"
+              : "Review payment screenshot"}
         </button>
       </form>
 
