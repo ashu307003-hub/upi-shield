@@ -424,6 +424,11 @@ async def root() -> dict:
     }
 
 
+@app.get("/health/live", include_in_schema=False)
+async def liveness() -> dict:
+    return {"status": "ok"}
+
+
 @app.get("/health")
 async def health() -> dict:
     database_connected = await db_health()

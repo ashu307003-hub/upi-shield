@@ -343,7 +343,8 @@ evidence is served as a download rather than executable page content.
 - `GET /admin/overview` — read admin-only account, visit, login, and feature metrics
 - `GET /admin/users` — read admin-only account profiles and login counts
 - `GET /admin/activity` — read admin-only audit events and stored results
-- `GET /health` — service health
+- `GET /health` — database and Neo4j dependency health
+- `GET /health/live` — process liveness probe used by Render
 - `GET /detections` — detection queue
 - `POST /browser/check` — authenticated URL reputation check for the extension
 - `POST /captures` — authorized capture + scoring

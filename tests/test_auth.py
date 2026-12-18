@@ -2260,6 +2260,18 @@ class AuthenticationRouteTests(unittest.TestCase):
         self.assertFalse(response.json()["services"]["database"])
         self.assertFalse(response.json()["services"]["postgres"])
 
+    def test_liveness_probe_does_not_wait_for_dependencies(self):
+        with (
+            patch("backend.main.db_health", new_callable=AsyncMock) as database_health,
+            patch("backend.main.neo4j_health", new_callable=AsyncMock) as neo4j_health,
+        ):
+            response = self.client.get("/health/live")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"status": "ok"})
+        database_health.assert_not_awaited()
+        neo4j_health.assert_not_awaited()
+
 
 if __name__ == "__main__":
     unittest.main()

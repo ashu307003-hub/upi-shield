@@ -9,8 +9,9 @@ and connect this repository. Render reads `render.yaml` and creates:
 - `upi-shield-web` as a Next.js web service
 - `upi-shield-db` as PostgreSQL
 
-The API Dockerfile health check uses `/health`. The website is built from
-`frontend/` and is configured to use the API's public URL.
+Render checks `/health/live`, a fast process-liveness endpoint that does not
+wait on external services. The website is built from `frontend/` and is
+configured to use the API's public URL.
 The API image includes Tesseract OCR for screenshot text extraction. Deep image
 embeddings are optional and are not installed in the standard Render image.
 The evaluation endpoint's labeled examples and fixture files are bundled in the
