@@ -21,12 +21,6 @@ const userGuides = [
     next: "Treat this as a text review only. Confirm payment in your bank or UPI app; a screenshot cannot prove funds arrived.",
   },
   {
-    title: "Explore website connections",
-    description:
-      "The connections view summarizes relationships represented by the data available to UPI Shield. An empty or unknown result does not verify a site.",
-    next: "Choose Website connections from the signed-in navigation.",
-  },
-  {
     title: "Use the browser extension",
     description:
       "Configure the trusted API and sign in to the dashboard. The extension checks supported clicked links; it does not inspect every route by which a page can open.",

@@ -31,8 +31,7 @@ type ReportSection =
   | "summary"
   | "checks"
   | "brands"
-  | "evaluation"
-  | "connections";
+  | "evaluation";
 
 function isReportSection(value: string): value is ReportSection {
   return [
@@ -41,7 +40,6 @@ function isReportSection(value: string): value is ReportSection {
     "checks",
     "brands",
     "evaluation",
-    "connections",
   ].includes(value);
 }
 
@@ -380,12 +378,6 @@ export default function Home() {
             Refresh checks
           </button>
 
-          <Link
-            href="/graph"
-            className="button primary"
-          >
-            Website connections
-          </Link>
           <Link href="/providers" className="button">
             Provider references
           </Link>
@@ -409,7 +401,6 @@ export default function Home() {
             <option value="checks">Website checks</option>
             <option value="brands">Brand results</option>
             <option value="evaluation">Test results</option>
-            <option value="connections">Website connections</option>
           </select>
         </label>
         <button
@@ -510,8 +501,7 @@ export default function Home() {
               : (
                 <>
                   Saved data{" "}
-                  {health?.services?.database ? "Available" : "Unavailable"} · Website links{" "}
-                  {health?.services?.neo4j ? "Available" : "Unavailable"}
+                  {health?.services?.database ? "Available" : "Unavailable"}
                 </>
               )}
           </div>

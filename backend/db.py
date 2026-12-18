@@ -2,7 +2,6 @@ from collections.abc import AsyncIterator
 from datetime import datetime
 import json
 
-from neo4j import AsyncGraphDatabase
 from sqlalchemy import (
     Boolean,
     DateTime,
@@ -25,12 +24,8 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from .config import get_settings
 
-
-settings = get_settings()
-
-
 engine = create_async_engine(
-    settings.database_url,
+    get_settings().database_url,
     pool_pre_ping=True,
 )
 
@@ -38,15 +33,6 @@ engine = create_async_engine(
 session_factory = async_sessionmaker(
     engine,
     expire_on_commit=False,
-)
-
-
-neo4j_driver = AsyncGraphDatabase.driver(
-    settings.neo4j_uri,
-    auth=(
-        settings.neo4j_user,
-        settings.neo4j_password,
-    ),
 )
 
 
@@ -906,25 +892,6 @@ async def db_health() -> bool:
         return False
 
 
-async def neo4j_health() -> bool:
-
-    try:
-
-        async with neo4j_driver.session() as session:
-
-            result = await session.run(
-                "RETURN 1 AS ok"
-            )
-
-            await result.single()
-
-        return True
-
-    except Exception:
-
-        return False
-
-
 # ============================================================
 # Shutdown
 # ============================================================
@@ -932,5 +899,3 @@ async def neo4j_health() -> bool:
 async def close_connections() -> None:
 
     await engine.dispose()
-
-    await neo4j_driver.close()

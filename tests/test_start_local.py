@@ -57,7 +57,6 @@ class LocalEnvironmentTests(unittest.TestCase):
                     (
                         f"DATABASE_URL=postgresql://user:{weak_value}@localhost/db",
                         f"POSTGRES_PASSWORD={weak_value}",
-                        f"NEO4J_PASSWORD={weak_value}",
                         f"REDIS_PASSWORD={weak_value}",
                         f"REDIS_URL=redis://:{weak_value}@localhost:6379/0",
                         f"ADMIN_API_KEY={weak_value}",
@@ -82,15 +81,13 @@ class LocalEnvironmentTests(unittest.TestCase):
     def test_compose_requires_secrets_and_uses_loopback_with_redis_auth(self):
         compose = Path(start_local.ROOT, "docker-compose.yml").read_text(encoding="utf-8")
         self.assertIn("${POSTGRES_PASSWORD:?", compose)
-        self.assertIn("${NEO4J_PASSWORD:?", compose)
         self.assertIn("${REDIS_PASSWORD:?", compose)
         self.assertIn("--requirepass", compose)
-        for port in ("5432", "7474", "7687", "6379", "2525", "8025"):
+        for port in ("5432", "6379", "2525", "8025"):
             self.assertIn(f"127.0.0.1:{port}:", compose)
 
     def test_config_has_empty_missing_secret_defaults_including_mfa_key(self):
         settings = Settings(_env_file=None, database_url="postgresql://user:pass@localhost/db")
-        self.assertEqual(settings.neo4j_password, "")
         self.assertEqual(settings.redis_url, "")
         self.assertEqual(settings.mfa_encryption_key, "")
         self.assertNotIn("mfa_encryption_key", repr(settings))

@@ -8,7 +8,7 @@ the application source code. It covers:
 
 - The web dashboard and account flows
 - Website, screenshot, and Android APK checks
-- Saved detections, reports, provider references, graph, and administration
+- Saved detections, reports, provider references, and administration
 - The Android mobile app
 - The browser extension
 - Usability, compatibility, accessibility, privacy, and error handling
@@ -136,13 +136,12 @@ reference match.
 | WEB-30 | Report error handling | Try to download while signed out or during a staging service outage. | Clear sign-in or service error appears; no success message is shown for a failed download. |
 | WEB-31 | Provider references | Browse the provider directory and open a source-backed entry. | Provider name, source, and review information are shown where available. Caveat distinguishes a brand association from payment safety. |
 | WEB-32 | Unknown provider reference | Search for a provider/domain that is not listed. | No match is described as unknown/not listed, not proof the provider is fake. |
-| WEB-33 | Website connection graph | Open the connections view with saved data, then test the empty-state account if available. | Existing relationships are displayed consistently; empty data produces a useful empty state rather than invented connections. |
-| WEB-34 | Admin overview and activity | As admin, open the overview and activity pages. | Admin-only information loads and contains the expected records and counts. |
-| WEB-35 | Analyst blocked from admin | Repeat WEB-34 as a normal analyst. | Access is denied; admin data is not disclosed. |
-| WEB-36 | Health endpoint | Open the documented health endpoint. | A valid health response is returned without exposing credentials or secrets. |
-| WEB-37 | Admin project-status tracker | As admin, open `/admin/work-items` from the Admin tools page and inspect completed work, feature inventory, and follow-ups. | All three sections show status, verification basis, and details; implemented features are not presented as production-verified without evidence. |
-| WEB-38 | Work-list access boundary | Open the work-list page and call its API as a normal analyst and while signed out. | The page does not disclose the list; the API rejects normal analysts and unauthenticated requests. |
-| WEB-39 | Public getting-started guide | Open `/getting-started` while signed out, then open it from the signed-in user navigation. | Feature purposes and steps are readable in both states; guidance does not imply a risk score guarantees safety. |
+| WEB-33 | Admin overview and activity | As admin, open the overview and activity pages. | Admin-only information loads and contains the expected records and counts. |
+| WEB-34 | Analyst blocked from admin | Repeat WEB-33 as a normal analyst. | Access is denied; admin data is not disclosed. |
+| WEB-35 | Health endpoint | Open the documented health endpoint. | A valid health response is returned without exposing credentials or secrets. |
+| WEB-36 | Admin project-status tracker | As admin, open `/admin/work-items` from the Admin tools page and inspect completed work, feature inventory, and follow-ups. | All three sections show status, verification basis, and details; implemented features are not presented as production-verified without evidence. |
+| WEB-37 | Work-list access boundary | Open the work-list page and call its API as a normal analyst and while signed out. | The page does not disclose the list; the API rejects normal analysts and unauthenticated requests. |
+| WEB-38 | Public getting-started guide | Open `/getting-started` while signed out, then open it from the signed-in user navigation. | Feature purposes and steps are readable in both states; guidance does not imply a risk score guarantees safety. |
 | WEB-40 | Android demo download | Open `/download-app` from the sign-in page and signed-in user navigation, then download the linked APK. | Download resolves to the published college-demo asset; page explains debug signing, network needs, and installation limits. |
 
 ## 6. Mobile app test cases

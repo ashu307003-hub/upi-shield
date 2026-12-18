@@ -201,15 +201,6 @@ class PageVisitRequest(BaseModel):
         return path
 
 
-class GraphObservation(BaseModel):
-    domain: str
-    ip: str | None = None
-    asn: str | None = None
-    cert_sha: str | None = None
-    upi_id: str | None = None
-    kit_hash: str | None = None
-
-
 class DetectionResponse(BaseModel):
     id: int
     url: str

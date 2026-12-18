@@ -67,12 +67,6 @@ class DashboardReportTests(unittest.TestCase):
                     "errors_count": 0,
                 },
             ) as evaluate_labels,
-            patch(
-                "backend.main.graph_snapshot",
-                new_callable=AsyncMock,
-                return_value={"nodes": [], "links": []},
-            ) as graph_snapshot,
-            patch("backend.main.cluster_graph", return_value=[]),
         ):
             response = self.client.get("/reports?section=all")
 
@@ -82,7 +76,6 @@ class DashboardReportTests(unittest.TestCase):
         self.assertIn("upi-shield-all.pdf", response.headers["content-disposition"])
         self.assertTrue(response.content.startswith(b"%PDF"))
         evaluate_labels.assert_called_once_with()
-        graph_snapshot.assert_not_awaited()
 
     def test_section_report_skips_unselected_dashboard_data(self):
         with (
@@ -104,17 +97,28 @@ class DashboardReportTests(unittest.TestCase):
                 return_value=[self._detection()],
             ),
             patch("backend.main.evaluate_labels") as evaluate_labels,
-            patch(
-                "backend.main.graph_snapshot",
-                new_callable=AsyncMock,
-            ) as graph_snapshot,
         ):
             response = self.client.get("/reports?section=brands")
 
         self.assertEqual(response.status_code, 200)
         self.assertIn("upi-shield-brands.pdf", response.headers["content-disposition"])
         evaluate_labels.assert_not_called()
-        graph_snapshot.assert_not_awaited()
+
+    def test_connections_report_section_is_not_supported(self):
+        with patch(
+            "backend.main.find_analyst_by_session",
+            new_callable=AsyncMock,
+            return_value=SimpleNamespace(
+                id=1,
+                email="analyst@example.com",
+            ),
+        ):
+            response = self.client.get(
+                "/reports?section=connections",
+                cookies={"upi_shield_session": "analyst-session"},
+            )
+
+        self.assertEqual(response.status_code, 422)
 
     def test_report_requires_a_signed_in_user(self):
         with patch(

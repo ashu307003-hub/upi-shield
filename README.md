@@ -21,9 +21,7 @@ Explainable multi-signal risk score
         ↓
 PostgreSQL detection record
         ↓
-Neo4j infrastructure observation
-        ↓
-Analyst dashboard / campaign graph
+Analyst dashboard / evidence report
         ↓
 PDF evidence / takedown report
         ↓
@@ -32,10 +30,9 @@ Labelled evaluation metrics
 
 ## Stack
 
-- **Frontend:** Next.js 16.4.3, React 18, TypeScript, D3
+- **Frontend:** Next.js 16.4.3, React 18, TypeScript
 - **API:** FastAPI, Pydantic
 - **Database:** PostgreSQL 16 / SQLAlchemy async
-- **Graph:** Neo4j 5
 - **Queue/cache:** Redis 7 / Celery scaffold
 - **Capture:** Playwright
 - **Detection:** pHash, Tesseract OCR, DOM/behavioral signals, URL/DNS/TLS/RDAP intelligence
@@ -69,7 +66,7 @@ docker compose ps
 
 The bootstrap creates `.env` automatically. Do not copy `.env.example` over an
 existing `.env`: the example intentionally contains empty secret fields, while
-the bootstrap generates distinct PostgreSQL, Neo4j, Redis, admin API, and MFA
+the bootstrap generates distinct PostgreSQL, Redis, admin API, and MFA
 encryption secrets. Keep `.env` private and never commit or share it. The
 `MFA_ENCRYPTION_KEY` protects email sign-in code hashes and authentication
 rate-limit keys.
@@ -151,7 +148,7 @@ integration.
 ### Android mobile app
 
 The Expo app in `mobile/` uses the website's green-and-light visual style and
-provides a mobile dashboard, saved website checks, website connections, profile
+provides a mobile dashboard, saved website checks, profile
 details, and admin tools for approved admin accounts. It also supports pasted
 or shared links and native QR scanning. QR-embedded web links use the URL
 reputation check; supported `upi://pay` QR codes check the payee address against
@@ -188,9 +185,9 @@ set `EMAIL_PROVIDER=gmail_api`, `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`,
 Set a unique, strong `MFA_ENCRYPTION_KEY` in the API service's environment as
 well (generate it with Render's secret-value generator where available). Keep
 the Render-managed `DATABASE_URL` and all OAuth/encryption secrets private. If
-you separately enable Neo4j or Redis in production, configure their credentials
-explicitly and use an authenticated Redis URL; the local Compose credentials
-are not production credentials.
+you separately enable Redis in production, configure its credentials explicitly
+and use an authenticated Redis URL; local Compose credentials are not production
+credentials.
 Enable the Gmail API in Google Cloud, configure OAuth consent, and create a
 Web application OAuth client with this authorized redirect URI:
 `http://127.0.0.1:8765/callback`. If the OAuth app is in Testing mode, add the
@@ -219,9 +216,9 @@ recipient's spam folder. Password-reset requests intentionally return a generic
 success response even when no matching account exists; check the Render API
 logs for delivery errors before requesting another reset.
 
-PostgreSQL is required. Neo4j and Redis can be omitted for an initial mobile
-test, but graph features and background crawl jobs will be unavailable. After
-the API deploys, check `https://<api-service>.onrender.com/health`, then set
+PostgreSQL is required. Redis can be omitted for an initial mobile test, but
+background crawl jobs will be unavailable. After the API deploys, check
+`https://<api-service>.onrender.com/health`, then set
 `NEXT_PUBLIC_API_URL` to the API origin when building the dashboard. Set the
 mobile API and web origins in `mobile/.env` before building the APK; users do
 not enter endpoint addresses in the app.
@@ -280,8 +277,6 @@ actions; switching accounts signs out before returning to sign-in.
 Activity events are retained for `ACTIVITY_RETENTION_DAYS` (180 by default).
 Account profiles, detection records, screenshots, and evidence files are not
 deleted by that activity-log cleanup and require a separate retention policy.
-The API can start when Neo4j is offline; graph features remain unavailable until
-Neo4j is running.
 Registration is open to anyone who can reach the application, so deploy behind
 HTTPS, set `FRONTEND_ORIGINS` to the exact frontend origin, and add an invitation
 or organization policy before exposing it publicly.
@@ -343,7 +338,7 @@ evidence is served as a download rather than executable page content.
 - `GET /admin/overview` — read admin-only account, visit, login, and feature metrics
 - `GET /admin/users` — read admin-only account profiles and login counts
 - `GET /admin/activity` — read admin-only audit events and stored results
-- `GET /health` — database and Neo4j dependency health
+- `GET /health` — database health
 - `GET /health/live` — process liveness probe used by Render
 - `GET /detections` — detection queue
 - `POST /browser/check` — authenticated URL reputation check for the extension
@@ -354,11 +349,9 @@ evidence is served as a download rather than executable page content.
   and Java are available, cryptographic signature checks against curated
   package/signer references. A match does not establish app safety; permissions
   and runtime behavior are not analyzed.
-- `GET /graph` — Neo4j/fallback graph projection
-- `POST /graph/observations` — infrastructure observation ingestion
 - `GET /evaluation` — labelled precision/recall/F1/FPR
 - `GET /reports?section=all` — download a full PDF report; choose `summary`,
-  `checks`, `brands`, `evaluation`, or `connections` for a section report
+  `checks`, `brands`, or `evaluation` for a section report
 - `GET /detections/{id}` — evidence detail
 - `GET /detections/{id}/report` — PDF evidence report
 - `POST /community/feedback` — submit private product feedback
@@ -442,6 +435,5 @@ Only crawl or analyze systems where you have authorization or where the activity
 3. Add CT/TI ingestion adapters behind a queue.
 4. Add calibrated ML/embedding models and a labelled training set.
 5. Add domain/hosting/ASN enrichment providers under approved API contracts.
-6. Add campaign clustering jobs over Neo4j observations.
-7. Define account, detection, and evidence retention policies.
-8. Add evidence integrity hashes, container image scanning, and deployment manifests.
+6. Define account, detection, and evidence retention policies.
+7. Add evidence integrity hashes, container image scanning, and deployment manifests.

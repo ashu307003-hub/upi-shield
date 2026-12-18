@@ -6,9 +6,9 @@ Yes. The APK is a standalone Android package. Once the file has been transferred
 to or downloaded on the phone, install it from the phone's Downloads or file
 manager. A computer connection is not required for installation or later use.
 
-The APK was built for `com.upishield.mobile`, supports Android 7.0 (API 24) and
-newer, and includes `arm64-v8a` and `armeabi-v7a` native libraries. It is
-approximately 41 MB.
+The version 1.1.1 APK (version code 3) was built for `com.upishield.mobile`,
+supports Android 7.0 (API 24) and newer, and includes `arm64-v8a` and
+`armeabi-v7a` native libraries. It is 84,038,317 bytes (about 84 MB).
 
 ## Tester install steps
 
@@ -17,7 +17,7 @@ approximately 41 MB.
 2. Verify the SHA-256 digest before installing:
 
    ```text
-   BCC2BD8E7FB2A05825A47403198E4DC507A7A117E5D9F51093BF5FBC9B0CF0CC
+   395BF45BFDF1E27195B6FA125EE5C402505A218C9B404CB4E3ECDC9770A2651B
    ```
 
 3. Open the APK from Downloads or the file manager. If Android asks, allow
@@ -45,7 +45,7 @@ operation is not offline-capable:
 
 - The app requires its configured UPI Shield API origin at build time.
 - Sign-in, registration, password reset, dashboard/history, website checks,
-  QR/payee checks, saved captures, graph data, and admin data make server
+  QR/payee checks, saved captures, and admin data make server
   requests and require network access.
 - The app does not bundle an offline threat database or queue checks for later.
   A QR can be scanned locally, but its risk assessment requires the API.

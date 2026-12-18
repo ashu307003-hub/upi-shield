@@ -24,7 +24,6 @@ ENV_EXAMPLE = ROOT / ".env.example"
 ENV_FILE = ROOT / ".env"
 SECRET_KEYS = (
     "POSTGRES_PASSWORD",
-    "NEO4J_PASSWORD",
     "REDIS_PASSWORD",
     "ADMIN_API_KEY",
     "MFA_ENCRYPTION_KEY",
@@ -32,7 +31,6 @@ SECRET_KEYS = (
 
 REQUIRED_PORTS = {
     "postgres": 5432,
-    "neo4j": 7687,
     "redis": 6379,
     "mailpit_smtp": 2525,
     "mailpit_web": 8025,
@@ -117,7 +115,6 @@ def create_local_env(template: str) -> str:
             "@localhost:5432/upi_shield"
         ),
         "POSTGRES_PASSWORD": postgres_password,
-        "NEO4J_PASSWORD": secrets.token_urlsafe(32),
         "REDIS_PASSWORD": redis_password,
         "REDIS_URL": f"redis://:{redis_password}@localhost:6379/0",
         "ADMIN_API_KEY": secrets.token_urlsafe(32),

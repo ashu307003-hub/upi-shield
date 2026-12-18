@@ -10,9 +10,6 @@ ADMIN_EMAIL = "upisheild03@gmail.com"
 
 class Settings(BaseSettings):
     database_url: str = Field(default="", repr=False)
-    neo4j_uri: str = "bolt://localhost:7687"
-    neo4j_user: str = "neo4j"
-    neo4j_password: str = Field(default="", repr=False)
     redis_url: str = Field(default="", repr=False)
     mfa_encryption_key: str = Field(default="", repr=False)
     smtp_host: str = "localhost"

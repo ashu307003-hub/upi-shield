@@ -283,12 +283,6 @@ export default function App({ Component, pageProps }: AppProps) {
                   Website checks
                 </Link>
                 <Link
-                  href="/graph"
-                  className={`nav-item ${router.pathname === "/graph" ? "active" : ""}`}
-                >
-                  Website connections
-                </Link>
-                <Link
                   href="/profile"
                   className={`nav-item ${router.pathname === "/profile" ? "active" : ""}`}
                 >

@@ -816,12 +816,10 @@ class DetectionOwnershipTests(unittest.TestCase):
                 return_value=analyst,
             ),
             patch("backend.main.create_report", return_value=b"report") as create_report,
-            patch("backend.main.graph_snapshot", new_callable=AsyncMock) as graph_snapshot,
         ):
             cookies = {"upi_shield_session": "analyst-session"}
             dashboard = self.client.get("/mobile/dashboard", cookies=cookies)
             report = self.client.get("/reports?section=checks", cookies=cookies)
-            graph = self.client.get("/graph", cookies=cookies)
 
         self.assertEqual(dashboard.status_code, 200)
         self.assertEqual(dashboard.json()["totals"]["detections"], 1)
@@ -834,12 +832,17 @@ class DetectionOwnershipTests(unittest.TestCase):
         self.assertIn("https://one.example", report_text)
         self.assertNotIn("https://two.example", report_text)
         self.assertNotIn("https://legacy.example", report_text)
-        self.assertEqual(graph.status_code, 200)
+
+    def test_graph_routes_are_not_exposed(self):
+        self.assertEqual(self.client.get("/graph").status_code, 404)
+        self.assertEqual(self.client.get("/graph/clusters").status_code, 404)
         self.assertEqual(
-            [node["id"] for node in graph.json()["nodes"]],
-            ["one.example"],
+            self.client.post(
+                "/graph/observations",
+                json={"domain": "example.test"},
+            ).status_code,
+            404,
         )
-        graph_snapshot.assert_not_awaited()
 
 
 class MFASecurityServiceTests(unittest.TestCase):
@@ -2249,9 +2252,10 @@ class AuthenticationRouteTests(unittest.TestCase):
         self.assertFalse(other_response["is_admin"])
 
     def test_health_reports_database_outage_as_degraded(self):
-        with (
-            patch("backend.main.db_health", new_callable=AsyncMock, return_value=False),
-            patch("backend.main.neo4j_health", new_callable=AsyncMock, return_value=False),
+        with patch(
+            "backend.main.db_health",
+            new_callable=AsyncMock,
+            return_value=False,
         ):
             response = self.client.get("/health")
 
@@ -2259,18 +2263,18 @@ class AuthenticationRouteTests(unittest.TestCase):
         self.assertEqual(response.json()["status"], "degraded")
         self.assertFalse(response.json()["services"]["database"])
         self.assertFalse(response.json()["services"]["postgres"])
+        self.assertNotIn("neo4j", response.json()["services"])
 
     def test_liveness_probe_does_not_wait_for_dependencies(self):
-        with (
-            patch("backend.main.db_health", new_callable=AsyncMock) as database_health,
-            patch("backend.main.neo4j_health", new_callable=AsyncMock) as neo4j_health,
-        ):
+        with patch(
+            "backend.main.db_health",
+            new_callable=AsyncMock,
+        ) as database_health:
             response = self.client.get("/health/live")
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {"status": "ok"})
         database_health.assert_not_awaited()
-        neo4j_health.assert_not_awaited()
 
 
 if __name__ == "__main__":

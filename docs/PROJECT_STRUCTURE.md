@@ -6,7 +6,7 @@ belongs in the backend.
 
 | Path | Responsibility |
 |---|---|
-| `backend/` | FastAPI service, authentication, API endpoints, detection, graph, crawler, and storage. |
+| `backend/` | FastAPI service, authentication, API endpoints, detection, crawler, and storage. |
 | `backend/admin/` | Admin-only data and functionality, including the project-status inventory. |
 | `frontend/` | Next.js website for the user and admin portals. |
 | `frontend/pages/admin/` | Admin overview, admin sign-in, and admin project status. |
@@ -26,7 +26,7 @@ belongs in the backend.
   `admin/work-items.tsx` stay in the same route directory. The overview keeps
   its public URL at `/admin`.
 - The website uses the Next.js Pages Router. User-facing root URLs such as `/`,
-  `/login`, `/graph`, and `/profile` are represented by files under
+  `/login`, and `/profile` are represented by files under
   `frontend/pages/`. Keep these filenames in place unless a route-preserving
   rewrite is deliberately added and tested.
 - The frontend may hide admin navigation for normal users, but backend admin
@@ -51,7 +51,7 @@ belongs in the backend.
 
 The repository already separates the website, mobile app, and extension at the
 top level. The backend still has a central `backend/main.py` API module, while
-domain code such as `backend/detection/`, `backend/graph/`, and
-`backend/crawler/` is modular. Split central routes into feature routers only
-when their dependencies and authorization can be moved without circular
-imports; retain the shared authentication guard and test each moved route.
+domain code such as `backend/detection/` and `backend/crawler/` is modular.
+Split central routes into feature routers only when their dependencies and
+authorization can be moved without circular imports; retain the shared
+authentication guard and test each moved route.

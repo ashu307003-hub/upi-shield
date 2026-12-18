@@ -2,7 +2,7 @@ import Head from "next/head";
 import Link from "next/link";
 
 const androidDemoUrl =
-  "https://github.com/ashu307003-hub/upi-shield/releases/download/android-demo-v1.1.0/app-debug.apk";
+  "https://github.com/ashu307003-hub/upi-shield/releases/download/android-demo-v1.1.1/app-debug.apk";
 
 export default function DownloadAppPage() {
   return (
@@ -35,8 +35,9 @@ export default function DownloadAppPage() {
             </Link>
           </div>
           <p className="guide-next-step">
-            Version 1.1.0 includes payment screenshot review. It checks visible
-            wording only and cannot confirm that funds arrived.
+            Version 1.1.1 (version code 3) includes payment screenshot review.
+            The APK is about 84 MB. It checks visible wording only and cannot
+            confirm that funds arrived.
           </p>
         </header>
 
@@ -66,7 +67,7 @@ export default function DownloadAppPage() {
               <p>
                 SHA-256:{" "}
                 <code>
-                  FB873697EE31DF48E8DF7475C022B9D978B93847B69F5DC2E05E3EBBB9300EF6
+                  395BF45BFDF1E27195B6FA125EE5C402505A218C9B404CB4E3ECDC9770A2651B
                 </code>
               </p>
             </div>

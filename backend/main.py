@@ -75,13 +75,11 @@ from .db import (
     DetectionRecord,
     close_connections,
     db_health,
-    DetectionRecord,
     engine,
     find_threat_indicator,
     get_detection_by_id,
     get_detections,
     init_db,
-    neo4j_health,
     save_detection,
     save_threat_intel,
     session_factory,
@@ -90,12 +88,6 @@ from .db import (
 from .detection.scorer import score
 from .detection.visual import ocr_text_from_bytes
 from .evaluation import evaluate_labels
-from .graph.builder import (
-    add_observation,
-    graph_snapshot,
-    init_schema,
-)
-from .graph.cluster import cluster_graph
 from .intelligence import analyze_domain, domain_risk
 from .models import (
     LoginCredentials,
@@ -105,7 +97,6 @@ from .models import (
     DetectionResponse,
     DiscoverRequest,
     EmailTokenRequest,
-    GraphObservation,
     MFACompletionRequest,
     PageVisitRequest,
     PasswordResetCompletion,
@@ -229,12 +220,6 @@ for directory in (
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     await init_db()
-    if await neo4j_health():
-        await init_schema()
-    else:
-        logger.warning(
-            "Neo4j is unavailable; starting API without graph schema initialization"
-        )
 
     try:
         yield
@@ -442,7 +427,6 @@ async def health() -> dict:
                 database_connected
                 and engine.dialect.name == "postgresql"
             ),
-            "neo4j": await neo4j_health(),
         },
     }
 
@@ -518,41 +502,6 @@ def _detection_owner_filter(user: AnalystUser | None) -> int | None:
     if user is None or _is_admin_user(user):
         return None
     return user.id
-
-
-async def graph_for_analyst(user: AnalystUser | None) -> dict:
-    if user is None or _is_admin_user(user):
-        return await graph_snapshot()
-
-    async with session_factory() as session:
-        detections = await get_detections(
-            session,
-            owner_id=user.id,
-        )
-
-    nodes: dict[str, dict] = {}
-    links: list[dict[str, str]] = []
-    for detection in detections:
-        domain = urlsplit(detection.url).hostname or detection.url
-        nodes.setdefault(
-            domain,
-            {"id": domain, "type": "Domain", "label": domain},
-        )
-        brand = (detection.brand or "").strip()
-        if brand:
-            brand_id = f"brand:{brand}"
-            nodes.setdefault(
-                brand_id,
-                {"id": brand_id, "type": "Brand", "label": brand},
-            )
-            links.append(
-                {
-                    "source": domain,
-                    "target": brand_id,
-                    "relation": "MATCHES_BRAND",
-                }
-            )
-    return {"nodes": list(nodes.values()), "links": links}
 
 
 def set_session_cookie(response: Response, request: Request, token: str) -> None:
@@ -2117,37 +2066,6 @@ async def run_capture(
         },
     )
 
-    # --------------------------------------------------------
-    # Infrastructure graph
-    # --------------------------------------------------------
-
-    domain = intel.get("hostname")
-
-    addresses = intel.get(
-        "dns",
-        {},
-    ).get(
-        "addresses",
-        [],
-    )
-
-    cert_sha = intel.get(
-        "tls",
-        {},
-    ).get("sha256")
-
-    if domain:
-
-        try:
-            await add_observation(
-                domain=domain,
-                ip=addresses[0] if addresses else None,
-                cert_sha=cert_sha,
-                brand=detection.get("brand"),
-            )
-        except Exception:
-            logger.exception("Infrastructure graph observation could not be saved")
-
     return response_from_record(record)
 
 
@@ -2542,76 +2460,6 @@ async def inspect_app_upload(
 
 
 # ============================================================
-# Infrastructure graph
-# ============================================================
-
-@app.get("/graph")
-async def get_graph(
-    access: AnalystUser | None = Depends(require_api_key),
-) -> dict:
-    return await graph_for_analyst(access)
-
-
-@app.get("/graph/clusters")
-async def get_graph_clusters(
-    access: AnalystUser | None = Depends(require_api_key),
-) -> dict:
-    """
-    Run campaign clustering on the current
-    infrastructure graph.
-
-    This is an analytical view only.
-    A cluster does not by itself prove that
-    all infrastructure belongs to the same
-    actor/campaign.
-    """
-
-    graph = await graph_for_analyst(access)
-
-    nodes = graph.get(
-        "nodes",
-        [],
-    )
-
-    links = graph.get(
-        "links",
-        [],
-    )
-
-    clusters = cluster_graph(
-        nodes=nodes,
-        links=links,
-    )
-
-    return {
-        "clusters": clusters,
-        "total_clusters": len(clusters),
-        "total_nodes": len(nodes),
-        "total_links": len(links),
-    }
-
-
-@app.post("/graph/observations")
-async def create_graph_observation(
-    observation: GraphObservation,
-    access: AnalystUser | None = Depends(require_api_key),
-) -> dict[str, str]:
-    if access is not None and not _is_admin_user(access):
-        raise HTTPException(status_code=403, detail="Admin access is required")
-
-    await init_schema()
-
-    await add_observation(
-        **observation.model_dump()
-    )
-
-    return {
-        "status": "stored",
-        "domain": observation.domain,
-    }
-
-
-# ============================================================
 # Evaluation
 # ============================================================
 
@@ -2633,7 +2481,6 @@ async def dashboard_report(
         "checks",
         "brands",
         "evaluation",
-        "connections",
     ] = "all",
     access: AnalystUser | None = Depends(require_api_key),
 ) -> Response:
@@ -2745,43 +2592,6 @@ async def dashboard_report(
                     "",
                 ]
             )
-
-    if section in {"all", "connections"}:
-        graph = await graph_for_analyst(access)
-        nodes = graph.get("nodes", [])
-        links = graph.get("links", [])
-        clusters = cluster_graph(nodes=nodes, links=links)
-        sections.extend(
-            [
-                "WEBSITE CONNECTIONS",
-                f"Items found: {len(nodes)}",
-                f"Connections found: {len(links)}",
-                f"Related groups: {len(clusters)}",
-                "A related group is an estimate and does not prove a shared owner.",
-            ]
-        )
-        for node in nodes:
-            sections.append(
-                f"Item: {node.get('label') or node.get('id', 'Unknown')} "
-                f"({node.get('type', 'unknown')})"
-            )
-        for link in links:
-            sections.append(
-                f"Connection: {link.get('source', 'Unknown')} "
-                f"{link.get('relation', 'related to')} "
-                f"{link.get('target', 'Unknown')}"
-            )
-        for cluster in clusters:
-            sections.append(
-                f"Group {cluster.get('cluster_id', 'unknown')}: "
-                f"{cluster.get('size', 0)} items, "
-                f"{cluster.get('confidence_percent', 0)}% estimated match"
-            )
-            sections.extend(
-                f"Evidence: {item}"
-                for item in cluster.get("evidence", [])
-            )
-        sections.append("")
 
     return Response(
         content=create_report(

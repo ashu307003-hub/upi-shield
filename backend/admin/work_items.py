@@ -195,24 +195,22 @@ ADMIN_WORK_ITEMS: tuple[AdminWorkItem, ...] = (
         ),
     },
     {
-        "id": "feature-provider-graph",
-        "title": "Provider references and website connection graph",
+        "id": "feature-provider-references",
+        "title": "Payment-provider references",
         "area": "Threat intelligence",
         "kind": "feature",
         "priority": None,
         "status": "implemented",
         "verification": "partial",
         "summary": (
-            "The product includes provider-reference information and graph "
-            "connections. The last production health check reported Neo4j unavailable."
+            "The product includes source-attributed payment-provider references "
+            "for analyst review."
         ),
         "evidence": (
-            "Provider and graph code and tests exist; production graph availability "
-            "has not been restored or confirmed optional."
+            "Provider-reference API routes and frontend/mobile clients are present."
         ),
         "acceptance_criteria": (
-            "Resolve the Neo4j health status or confirm documented degraded behavior.",
-            "Verify provider sources, unknown matches, graph results, and empty states.",
+            "Verify provider sources, unknown matches, and empty states.",
         ),
     },
     {
@@ -224,7 +222,7 @@ ADMIN_WORK_ITEMS: tuple[AdminWorkItem, ...] = (
         "status": "implemented",
         "verification": "partial",
         "summary": (
-            "The app includes sign-in, dashboard, checks, QR scanning, connections, "
+            "The app includes sign-in, dashboard, website and QR checks, "
             "profile, and admin tools. A current APK is available for internal "
             "testing; installation on a separate phone remains unverified."
         ),
@@ -438,24 +436,6 @@ ADMIN_WORK_ITEMS: tuple[AdminWorkItem, ...] = (
             "Run every applicable case in docs/BLACK_BOX_TEST_PLAN.md.",
             "Record pass, fail, blocked, or not-applicable results with redacted evidence.",
             "Retest fixes without real payments or unauthorized targets.",
-        ),
-    },
-    {
-        "id": "neo4j-health",
-        "title": "Resolve or confirm the production graph service status",
-        "area": "Operations",
-        "kind": "follow_up",
-        "priority": "medium",
-        "status": "open",
-        "verification": "pending",
-        "summary": (
-            "The last production health check reported Neo4j as unavailable. "
-            "Confirm whether graph features are expected to be active."
-        ),
-        "evidence": "The last recorded health check showed Neo4j unavailable.",
-        "acceptance_criteria": (
-            "If graph features are required, restore connectivity and verify graph routes.",
-            "If optional, document expected degraded behavior and confirm clear user messaging.",
         ),
     },
     {

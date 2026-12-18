@@ -29,10 +29,6 @@ import {
   getAdminData,
   getAnalyst,
   getDashboard,
-  getGraph,
-  getGraphClusters,
-  GraphCluster,
-  GraphSnapshot,
   login,
   LoginResult,
   logout,
@@ -57,7 +53,6 @@ type Screen =
   | "check"
   | "payment"
   | "scan"
-  | "connections"
   | "guide"
   | "profile"
   | "admin"
@@ -111,8 +106,6 @@ export default function App() {
     useState<PaymentScreenshotReview | null>(null);
   const [paymentBusy, setPaymentBusy] = useState(false);
   const [dashboard, setDashboard] = useState<Dashboard | null>(null);
-  const [graph, setGraph] = useState<GraphSnapshot | null>(null);
-  const [clusters, setClusters] = useState<GraphCluster[]>([]);
   const [adminData, setAdminData] = useState<{
     overview: AdminOverview;
     users: AdminUser[];
@@ -203,19 +196,8 @@ export default function App() {
       try {
         setScreenLoading(true);
         setError("");
-        if (screen === "connections") {
-          const [graphData, clusterData] = await Promise.all([
-            getGraph(activeApiUrl, activeToken),
-            getGraphClusters(activeApiUrl, activeToken),
-          ]);
-          if (active) {
-            setGraph(graphData);
-            setClusters(clusterData.clusters);
-          }
-        } else if (screen === "admin" && user?.is_admin) {
-          const data = await getAdminData(activeApiUrl, activeToken);
-          if (active) setAdminData(data);
-        }
+        const data = await getAdminData(activeApiUrl, activeToken);
+        if (active) setAdminData(data);
       } catch (loadError: unknown) {
         if (active) {
           setError(
@@ -229,7 +211,7 @@ export default function App() {
       }
     }
 
-    if (screen === "connections" || (screen === "admin" && user?.is_admin)) {
+    if (screen === "admin" && user?.is_admin) {
       void loadScreenData();
     }
     return () => {
@@ -241,7 +223,6 @@ export default function App() {
     if (screen === "check") return "Check a website";
     if (screen === "payment") return "Payment screenshot";
     if (screen === "scan") return "Scan a QR code";
-    if (screen === "connections") return "Website connections";
     if (screen === "guide") return "Getting started";
     if (screen === "profile") return "My profile";
     if (screen === "admin") return "Admin tools";
@@ -1035,14 +1016,6 @@ export default function App() {
           </View>
         ) : null}
 
-        {screen === "connections" ? (
-          screenLoading ? (
-            <LoadingCard label="Loading website connections…" />
-          ) : (
-            <ConnectionsView graph={graph} clusters={clusters} />
-          )
-        ) : null}
-
         {screen === "profile" ? <ProfileView user={user} /> : null}
 
         {screen === "admin" && user.is_admin ? (
@@ -1075,7 +1048,6 @@ export default function App() {
         contentContainerStyle={styles.tabBarContent}
       >
         <Tab active={screen === "dashboard"} label="Checks" onPress={() => setScreen("dashboard")} />
-        <Tab active={screen === "connections"} label="Connections" onPress={() => setScreen("connections")} />
         <Tab active={screen === "guide"} label="Guide" onPress={() => setScreen("guide")} />
         <Tab active={screen === "profile"} label="Profile" onPress={() => setScreen("profile")} />
         <Tab active={screen === "check"} label="Analyze" onPress={() => setScreen("check")} />
@@ -1179,9 +1151,9 @@ function GettingStartedView() {
         "Choose a receipt image to review visible payment wording. The image is not saved by this feature, and the result cannot confirm that funds arrived.",
     },
     {
-      title: "Review connections and saved checks",
+      title: "Review saved checks",
       description:
-        "Use Checks to review saved website analyses and Connections to see available relationship data. Empty or unknown results do not prove safety.",
+        "Use Checks to review saved website analyses and their available evidence.",
     },
     {
       title: "Manage your account",
@@ -1269,80 +1241,6 @@ function SavedCheckCard({ detection }: { detection: WebsiteDetection }) {
       <Text style={styles.scoreLabel}>Risk score · not a probability</Text>
       <Text style={styles.detectionUrl}>{detection.url}</Text>
     </View>
-  );
-}
-
-function ConnectionsView({
-  graph,
-  clusters,
-}: {
-  graph: GraphSnapshot | null;
-  clusters: GraphCluster[];
-}) {
-  if (!graph) {
-    return (
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>Website connections</Text>
-        <Text style={styles.bodyText}>Connection data is not available yet.</Text>
-      </View>
-    );
-  }
-  return (
-    <>
-      <View style={styles.welcomeCard}>
-        <Text style={styles.welcomeKicker}>INFRASTRUCTURE OVERVIEW</Text>
-        <Text style={styles.welcomeTitle}>Connected websites</Text>
-        <Text style={styles.bodyText}>
-          Related infrastructure is shown as an investigation lead, not proof
-          that websites share an owner.
-        </Text>
-      </View>
-      <View style={styles.statsRow}>
-        <Stat label="Websites & signals" value={graph.nodes.length} />
-        <Stat label="Connections" value={graph.links.length} />
-        <Stat label="Groups" value={clusters.length} warning />
-      </View>
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>Possible related groups</Text>
-        {clusters.length === 0 ? (
-          <Text style={styles.bodyText}>No groups are available yet.</Text>
-        ) : (
-          clusters.map((cluster) => (
-            <View key={cluster.cluster_id} style={styles.detectionRow}>
-              <View style={styles.flex}>
-                <Text style={styles.detectionUrl}>
-                  Group {cluster.cluster_id} · {cluster.size} signals
-                </Text>
-                <Text style={styles.detectionMeta}>
-                  {cluster.confidence_level} match · {cluster.confidence_percent}% confidence
-                </Text>
-                {cluster.evidence.slice(0, 2).map((item) => (
-                  <Text key={item} style={styles.detectionMeta}>{item}</Text>
-                ))}
-              </View>
-            </View>
-          ))
-        )}
-      </View>
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>Known website signals</Text>
-        {graph.nodes.length === 0 ? (
-          <Text style={styles.bodyText}>No website connections have been recorded.</Text>
-        ) : (
-          graph.nodes.slice(0, 60).map((node) => (
-            <View key={node.id} style={styles.detectionRow}>
-              <View style={styles.flex}>
-                <Text numberOfLines={1} style={styles.detectionUrl}>{node.label || node.id}</Text>
-                <Text style={styles.detectionMeta}>{node.type}</Text>
-              </View>
-            </View>
-          ))
-        )}
-        {graph.nodes.length > 60 ? (
-          <Text style={styles.hint}>Showing the first 60 of {graph.nodes.length} signals.</Text>
-        ) : null}
-      </View>
-    </>
   );
 }
 

@@ -136,30 +136,6 @@ export type WebsiteDetection = {
   screenshot_url: string;
 };
 
-export type GraphNode = {
-  id: string;
-  label: string;
-  type: string;
-};
-
-export type GraphSnapshot = {
-  nodes: GraphNode[];
-  links: Array<{
-    source: string;
-    target: string;
-    relation?: string;
-  }>;
-};
-
-export type GraphCluster = {
-  cluster_id: string;
-  size: number;
-  nodes: string[];
-  confidence_percent: number;
-  confidence_level: string;
-  evidence: string[];
-};
-
 export type AdminWorkItem = {
   id: string;
   title: string;
@@ -479,24 +455,6 @@ function extensionForMimeType(mimeType: string): string {
   if (mimeType === "image/png") return "png";
   if (mimeType === "image/webp") return "webp";
   return "jpg";
-}
-
-export async function getGraph(
-  apiUrl: string,
-  token: string,
-): Promise<GraphSnapshot> {
-  return request<GraphSnapshot>(apiUrl, "/graph", token);
-}
-
-export async function getGraphClusters(
-  apiUrl: string,
-  token: string,
-): Promise<{ clusters: GraphCluster[]; total_clusters: number }> {
-  return request<{ clusters: GraphCluster[]; total_clusters: number }>(
-    apiUrl,
-    "/graph/clusters",
-    token,
-  );
 }
 
 export async function getAdminData(
