@@ -164,12 +164,14 @@ ADMIN_WORK_ITEMS: tuple[AdminWorkItem, ...] = (
             "implemented. An unknown reference is not proof an APK is fake or safe."
         ),
         "evidence": (
-            "APK inspector tests exist and production image support is documented; "
-            "the current tester APK is stale and the latest local release build failed."
+            "APK inspector tests exist; a current 1.0.0 APK was built locally and "
+            "its v2 signature verified. The APK is debug-signed, and installation "
+            "on a separate physical device has not been tested."
         ),
         "acceptance_criteria": (
             "Test valid, malformed, unknown-signer, and invalid-signature fixtures.",
-            "Build and install a current tester APK before claiming mobile release verification.",
+            "Install the APK on a separate physical device and test first launch.",
+            "Create and use a private release keystore before public distribution.",
         ),
     },
     {
@@ -223,14 +225,16 @@ ADMIN_WORK_ITEMS: tuple[AdminWorkItem, ...] = (
         "verification": "partial",
         "summary": (
             "The app includes sign-in, dashboard, checks, QR scanning, connections, "
-            "profile, and admin tools. A current release build is not yet available."
+            "profile, and admin tools. A current APK is available for internal "
+            "testing; installation on a separate phone remains unverified."
         ),
         "evidence": (
-            "Mobile tests and TypeScript checks passed locally; the existing APKs "
-            "predate the latest authentication changes."
+            "Mobile tests and TypeScript checks passed; Android release assembly "
+            "succeeded and the APK contains the production API configuration. "
+            "No physical phone was attached for an install test."
         ),
         "acceptance_criteria": (
-            "Build and install the current release on a clean Android device.",
+            "Install the current tester APK on a clean Android device.",
             "Exercise sign-in, checks, QR, session expiry, and admin-role boundaries.",
         ),
     },
@@ -316,19 +320,19 @@ ADMIN_WORK_ITEMS: tuple[AdminWorkItem, ...] = (
         "area": "Administration",
         "kind": "follow_up",
         "priority": "high",
-        "status": "in_progress",
-        "verification": "pending",
+        "status": "complete",
+        "verification": "confirmed",
         "summary": (
-            "The website and mobile tracker is implemented locally. It now includes "
-            "the feature inventory, evidence, completion status, and remaining work; "
-            "this expanded version still needs validation and deployment."
+            "The website and mobile tracker includes completed work, a feature "
+            "inventory, evidence, verification state, and remaining follow-ups."
         ),
         "evidence": (
-            "The admin-only API, website page, and mobile admin view are present locally."
+            "The tracker commit is deployed; the owner opened the live Project status "
+            "page and the unauthenticated API check returned 401."
         ),
         "acceptance_criteria": (
-            "Run backend access tests, frontend production build, and mobile checks.",
-            "Deploy only the tracker-related changes and confirm the page is visible to the owner.",
+            "Backend access tests, frontend production build, and mobile checks passed.",
+            "The deployed route is available only through the admin portal.",
         ),
     },
     {
@@ -376,17 +380,20 @@ ADMIN_WORK_ITEMS: tuple[AdminWorkItem, ...] = (
         "area": "Mobile release",
         "kind": "follow_up",
         "priority": "high",
-        "status": "blocked",
-        "verification": "blocked",
+        "status": "needs_verification",
+        "verification": "partial",
         "summary": (
-            "The latest local release build stopped on a Gradle cache snapshot "
-            "error involving libjsi.so; existing project APKs predate the current "
-            "authentication changes."
+            "A current internal tester APK now builds successfully, but uses the "
+            "Android debug signing key. Physical-device installation and a private "
+            "production signing key are still outstanding."
         ),
-        "evidence": "The local release build did not complete successfully.",
+        "evidence": (
+            "Release build succeeded with an isolated Gradle cache. APK signing "
+            "verification passed for v2; no physical Android test device was attached."
+        ),
         "acceptance_criteria": (
-            "Build the current app successfully in a clean release environment.",
-            "Install it on a clean Android device and verify sign-in and role boundaries.",
+            "Install it on a separate Android device and verify first launch and sign-in.",
+            "Create a private release keystore for public distribution.",
             "Provide testers the current APK and its version or checksum.",
         ),
     },

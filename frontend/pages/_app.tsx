@@ -35,6 +35,8 @@ export default function App({ Component, pageProps }: AppProps) {
   const isPublicPage =
     isSignInPage ||
     isPasswordResetPage ||
+    router.pathname === "/getting-started" ||
+    router.pathname === "/download-app" ||
     router.pathname === "/terms" ||
     router.pathname === "/privacy";
 
@@ -203,7 +205,9 @@ export default function App({ Component, pageProps }: AppProps) {
     .slice(0, 2)
     .map((part) => part[0].toUpperCase())
     .join("");
-  const isAdminPortal = user.is_admin && isAdminRoute;
+  const isAdminPortal =
+    user.is_admin &&
+    (isAdminRoute || router.pathname === "/getting-started");
 
   return (
     <AuthProvider
@@ -278,6 +282,18 @@ export default function App({ Component, pageProps }: AppProps) {
                   className={`nav-item ${router.pathname === "/profile" ? "active" : ""}`}
                 >
                   My profile
+                </Link>
+                <Link
+                  href="/getting-started"
+                  className={`nav-item ${router.pathname === "/getting-started" ? "active" : ""}`}
+                >
+                  Getting started
+                </Link>
+                <Link
+                  href="/download-app"
+                  className={`nav-item ${router.pathname === "/download-app" ? "active" : ""}`}
+                >
+                  Download Android app
                 </Link>
                 {user.is_admin && (
                   <Link href="/admin" className="nav-item">

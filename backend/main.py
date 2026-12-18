@@ -37,7 +37,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .admin_work_items import ADMIN_WORK_ITEMS
+from .admin.work_items import ADMIN_WORK_ITEMS
 from .auth import (
     SESSION_COOKIE_NAME,
     SESSION_TTL,

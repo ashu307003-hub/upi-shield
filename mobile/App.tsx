@@ -4,6 +4,7 @@ import { useShareIntent } from "expo-share-intent";
 import { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -52,6 +53,7 @@ type Screen =
   | "check"
   | "scan"
   | "connections"
+  | "guide"
   | "profile"
   | "admin"
   | "settings";
@@ -227,6 +229,7 @@ export default function App() {
     if (screen === "check") return "Check a website";
     if (screen === "scan") return "Scan a QR code";
     if (screen === "connections") return "Website connections";
+    if (screen === "guide") return "Getting started";
     if (screen === "profile") return "My profile";
     if (screen === "admin") return "Admin tools";
     if (screen === "settings") return "Settings";
@@ -476,6 +479,18 @@ export default function App() {
     void handleQrScan(data);
   }
 
+  async function handleOpenGuide() {
+    try {
+      await Linking.openURL(`${mobileEndpoints.webUrl}/getting-started`);
+    } catch (linkError: unknown) {
+      setError(
+        linkError instanceof Error
+          ? linkError.message
+          : "Could not open the UPI Shield getting-started guide.",
+      );
+    }
+  }
+
   if (configurationError) {
     return (
       <View style={styles.centered}>
@@ -515,6 +530,15 @@ export default function App() {
             Check websites for warning signs, and review payment links and QR
             codes before you continue.
           </Text>
+          <Pressable
+            accessibilityRole="link"
+            onPress={() => void handleOpenGuide()}
+            style={styles.loginGuideLink}
+          >
+            <Text style={styles.loginGuideLinkText}>
+              New to UPI Shield? Learn what the features do
+            </Text>
+          </Pressable>
         </View>
 
         <View style={styles.loginFormCard}>
@@ -814,6 +838,8 @@ export default function App() {
           />
         ) : null}
 
+        {screen === "guide" ? <GettingStartedView /> : null}
+
         {screen === "check" ? (
           <View style={styles.card}>
             <Text style={styles.cardTitle}>Check a website or payment link</Text>
@@ -936,6 +962,7 @@ export default function App() {
       >
         <Tab active={screen === "dashboard"} label="Checks" onPress={() => setScreen("dashboard")} />
         <Tab active={screen === "connections"} label="Connections" onPress={() => setScreen("connections")} />
+        <Tab active={screen === "guide"} label="Guide" onPress={() => setScreen("guide")} />
         <Tab active={screen === "profile"} label="Profile" onPress={() => setScreen("profile")} />
         <Tab active={screen === "check"} label="Analyze" onPress={() => setScreen("check")} />
         <Tab active={screen === "scan"} label="Scan QR" onPress={() => setScreen("scan")} />
@@ -1010,6 +1037,67 @@ function LoadingCard({ label }: { label: string }) {
       <ActivityIndicator color={colors.mint} size="small" />
       <Text style={styles.bodyText}>{label}</Text>
     </View>
+  );
+}
+
+function GettingStartedView() {
+  const steps = [
+    {
+      title: "Analyze a website",
+      description:
+        "Enter an authorized HTTPS address and choose Analyze and save website. Review the saved result and its supporting signals.",
+    },
+    {
+      title: "Quick-check a link",
+      description:
+        "Paste a web or supported UPI link and choose Quick link check. It requests a result from the UPI Shield service.",
+    },
+    {
+      title: "Scan a QR code",
+      description:
+        "Allow camera access, scan the code, and review the result before taking action. Scanning never approves or starts a payment.",
+    },
+    {
+      title: "Review connections and saved checks",
+      description:
+        "Use Checks to review saved website analyses and Connections to see available relationship data. Empty or unknown results do not prove safety.",
+    },
+    {
+      title: "Manage your account",
+      description:
+        "Profile shows your account information. Settings includes sign-out. Admin tools appear only for the designated admin account.",
+    },
+  ];
+
+  return (
+    <>
+      <View style={styles.welcomeCard}>
+        <Text style={styles.welcomeKicker}>UPI SHIELD GUIDE</Text>
+        <Text style={styles.welcomeTitle}>What each feature does</Text>
+        <Text style={styles.bodyText}>
+          UPI Shield highlights available warning signs to help you make an
+          informed decision. It cannot guarantee that a site, QR code, or payee
+          is safe.
+        </Text>
+      </View>
+      <View style={styles.card}>
+        {steps.map((step, index) => (
+          <View key={step.title} style={styles.workItem}>
+            <Text style={styles.workItemMeta}>STEP {index + 1}</Text>
+            <Text style={styles.workItemTitle}>{step.title}</Text>
+            <Text style={styles.bodyText}>{step.description}</Text>
+          </View>
+        ))}
+      </View>
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>Stay safe</Text>
+        <Text style={styles.bodyText}>
+          Never share your UPI PIN, password, or sign-in code. Do not approve a
+          payment as part of a check. Verify payment requests with the intended
+          recipient through a separate trusted channel.
+        </Text>
+      </View>
+    </>
   );
 }
 
@@ -1545,6 +1633,8 @@ const styles = StyleSheet.create({
   brandLetter: { color: colors.hero, fontSize: 28, fontWeight: "900" },
   brandTitle: { color: colors.heroText, fontSize: 21, fontWeight: "800" },
   loginSubtitle: { color: colors.heroMuted, fontSize: 14, lineHeight: 22, marginTop: 8 },
+  loginGuideLink: { alignSelf: "flex-start", marginTop: 12, paddingVertical: 5 },
+  loginGuideLinkText: { color: colors.heroAccent, fontSize: 12, fontWeight: "700" },
   loginFormCard: {
     padding: 20,
     borderWidth: 1,

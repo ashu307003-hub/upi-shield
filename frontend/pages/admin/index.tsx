@@ -1,12 +1,12 @@
 import Head from "next/head";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { useAuth } from "../lib/auth-context";
-import { adminApi } from "../lib/api/admin";
-import { apiUrl } from "../lib/api/client";
-import { verdictLabel } from "../lib/presentation";
-import { SkeletonTable } from "../components/SkeletonTable";
-import { ScreenshotPreview } from "../components/ScreenshotPreview";
+import { useAuth } from "../../lib/auth-context";
+import { adminApi } from "../../lib/api/admin";
+import { apiUrl } from "../../lib/api/client";
+import { verdictLabel } from "../../lib/presentation";
+import { SkeletonTable } from "../../components/SkeletonTable";
+import { ScreenshotPreview } from "../../components/ScreenshotPreview";
 
 type AdminUser = {
   id: number;

@@ -793,6 +793,18 @@ export default function LoginPage({
               </button>
             </div>
             )}
+            {!isAdminPortal && !isRegistering && !isRequestingReset && !mfaChallenge && (
+              <div className="login-switch">
+                New to UPI Shield?
+                <Link href="/getting-started">See what the features do</Link>
+              </div>
+            )}
+            {!isAdminPortal && !isRegistering && !isRequestingReset && !mfaChallenge && (
+              <div className="login-switch">
+                Want the Android app?
+                <Link href="/download-app">Download the demo build</Link>
+              </div>
+            )}
             {!isRegistering &&
               !isRequestingReset &&
               !mfaChallenge && (

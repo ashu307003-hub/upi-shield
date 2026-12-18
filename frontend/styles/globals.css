@@ -3479,6 +3479,92 @@ select {
   line-height: 1.7;
 }
 
+.guide-page {
+  width: min(100%, 940px);
+  margin: 0 auto;
+  padding: 28px 0 52px;
+}
+
+.guide-header {
+  max-width: 720px;
+  margin-bottom: 24px;
+}
+
+.guide-header h1 {
+  margin: 8px 0 10px;
+  color: var(--text);
+  font-size: clamp(30px, 4vw, 42px);
+  letter-spacing: -1.1px;
+  line-height: 1.1;
+}
+
+.guide-header > p,
+.guide-item p,
+.guide-safety-note p {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.75;
+}
+
+.guide-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin-top: 18px;
+}
+
+.guide-list {
+  display: grid;
+  gap: 10px;
+}
+
+.guide-item {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr);
+  gap: 14px;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.guide-step {
+  color: #607767;
+  font: 11px "DM Mono", monospace;
+  letter-spacing: 0.6px;
+}
+
+.guide-item h2,
+.guide-safety-note h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: 16px;
+}
+
+.guide-item p {
+  margin: 7px 0 0;
+  font-size: 12px;
+}
+
+.guide-item .guide-next-step {
+  color: #4a6651;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.guide-safety-note {
+  margin-top: 14px;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #edf0e9;
+}
+
+.guide-safety-note p {
+  margin: 7px 0 0;
+  font-size: 12px;
+}
+
 @media (max-width: 900px) {
   .admin-metrics-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -3517,6 +3603,10 @@ select {
 
   .admin-work-item-header {
     flex-direction: column;
+  }
+
+  .guide-page {
+    padding-top: 20px;
   }
 
   .admin-work-item-badges {

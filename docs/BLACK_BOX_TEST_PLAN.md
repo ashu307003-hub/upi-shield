@@ -142,6 +142,8 @@ reference match.
 | WEB-36 | Health endpoint | Open the documented health endpoint. | A valid health response is returned without exposing credentials or secrets. |
 | WEB-37 | Admin project-status tracker | As admin, open `/admin/work-items` from the Admin tools page and inspect completed work, feature inventory, and follow-ups. | All three sections show status, verification basis, and details; implemented features are not presented as production-verified without evidence. |
 | WEB-38 | Work-list access boundary | Open the work-list page and call its API as a normal analyst and while signed out. | The page does not disclose the list; the API rejects normal analysts and unauthenticated requests. |
+| WEB-39 | Public getting-started guide | Open `/getting-started` while signed out, then open it from the signed-in user navigation. | Feature purposes and steps are readable in both states; guidance does not imply a risk score guarantees safety. |
+| WEB-40 | Android demo download | Open `/download-app` from the sign-in page and signed-in user navigation, then download the linked APK. | Download resolves to the published college-demo asset; page explains debug signing, network needs, and installation limits. |
 
 ## 6. Mobile app test cases
 
@@ -162,6 +164,9 @@ reference match.
 | MOB-13 | Network interruption | Disable network during a check and retry after restoring it. | App reports the failure without a false success and offers a working retry. |
 | MOB-14 | Screen size and orientation | Test supported phone sizes and portrait/landscape orientation. | Important text and controls remain visible, readable, and operable. |
 | MOB-15 | Admin project-status tracker | Open Admin tools as the admin and review the completed, feature, and follow-up groups; repeat as a normal analyst. | Admin sees status, verification basis, evidence, and next steps; normal analyst has no admin entry point or tracker access. |
+| MOB-16 | Install without a computer connection | Transfer the trusted APK to a separate Android phone, verify its published SHA-256, and install it from the phone's file manager. | APK installs on a supported device without USB debugging or a computer; package is UPI Shield and install finishes without an error. |
+| MOB-17 | Offline launch and service-dependent features | After installation, disable Wi-Fi/mobile data, open the app, and attempt sign-in or a QR/link assessment; restore connectivity and retry. | App does not claim an assessment succeeded offline; it presents a clear connection error and works after connectivity is restored. |
+| MOB-18 | In-app feature guide | Open Guide from the sign-in screen and signed-in app navigation; follow its web guide link. | Guidance explains features and safety limits before and after sign-in; the web guide opens successfully. |
 
 ## 7. Browser extension test cases
 
