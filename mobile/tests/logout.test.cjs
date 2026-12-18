@@ -22,6 +22,9 @@ function loadApi(secureStore) {
 
   const originalLoad = Module._load;
   Module._load = function (request, parent, isMain) {
+    if (request === "expo-file-system") {
+      return { File: class LocalFile extends Blob {} };
+    }
     if (request === "expo-secure-store") return secureStore;
     return originalLoad.call(this, request, parent, isMain);
   };

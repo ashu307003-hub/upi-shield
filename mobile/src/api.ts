@@ -1,3 +1,4 @@
+import { File } from "expo-file-system";
 import * as SecureStore from "expo-secure-store";
 
 const SESSION_KEY = "upi-shield-session-token";
@@ -433,13 +434,12 @@ export async function checkPaymentScreenshot(
   }
 
   const formData = new FormData();
-  // React Native fetch accepts URI-backed file parts; DOM FormData types only model Blob.
-  const nativeFilePart = {
-    uri: screenshot.uri,
-    name: fileName || `payment-screenshot.${extensionForMimeType(mimeType)}`,
-    type: mimeType,
-  } as unknown as Blob;
-  formData.append("screenshot", nativeFilePart);
+  const file = new File(screenshot.uri);
+  formData.append(
+    "screenshot",
+    file,
+    fileName || `payment-screenshot.${extensionForMimeType(mimeType)}`,
+  );
   return request<PaymentScreenshotReview>(
     apiUrl,
     "/mobile/payment-screenshot/check",

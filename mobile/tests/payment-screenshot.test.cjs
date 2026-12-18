@@ -22,6 +22,16 @@ function loadApi() {
 
   const originalLoad = Module._load;
   Module._load = function (request, parent, isMain) {
+    if (request === "expo-file-system") {
+      return {
+        File: class LocalFile extends Blob {
+          constructor(uri) {
+            super([new Uint8Array([1, 2, 3])], { type: "image/png" });
+            this.uri = uri;
+          }
+        },
+      };
+    }
     if (request === "expo-secure-store") {
       return {
         getItemAsync: async () => null,
@@ -44,18 +54,7 @@ function loadApi() {
 test("payment screenshot uploads use bearer auth and leave multipart headers to fetch", async () => {
   const api = loadApi();
   const originalFetch = global.fetch;
-  const originalFormData = global.FormData;
   let request;
-
-  class MockFormData {
-    values = [];
-
-    append(name, value) {
-      this.values.push([name, value]);
-    }
-  }
-
-  global.FormData = MockFormData;
   global.fetch = async (url, init) => {
     request = { url, init };
     return new Response(
@@ -87,12 +86,14 @@ test("payment screenshot uploads use bearer auth and leave multipart headers to 
     assert.equal(request.url, "https://api.example/mobile/payment-screenshot/check");
     assert.equal(headers.get("Authorization"), "Bearer session-token");
     assert.equal(headers.has("Content-Type"), false);
-    assert.equal(request.init.body.values[0][0], "screenshot");
-    assert.equal(request.init.body.values[0][1].type, "image/png");
+    const file = request.init.body.get("screenshot");
+    assert.ok(file instanceof Blob);
+    assert.equal(file.name, "payment.png");
+    assert.equal(file.type, "image/png");
+    assert.equal(file.size, 3);
     assert.equal(result.visible_status, "success_claimed");
   } finally {
     global.fetch = originalFetch;
-    global.FormData = originalFormData;
   }
 });
 

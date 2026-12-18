@@ -2,7 +2,7 @@ import Head from "next/head";
 import Link from "next/link";
 
 const androidDemoUrl =
-  "https://github.com/ashu307003-hub/upi-shield/releases/download/android-demo-v1.1.2/app-release.apk";
+  "https://github.com/ashu307003-hub/upi-shield/releases/download/android-demo-v1.1.3/app-release.apk";
 
 export default function DownloadAppPage() {
   return (
@@ -35,10 +35,11 @@ export default function DownloadAppPage() {
             </Link>
           </div>
           <p className="guide-next-step">
-            Version 1.1.2 (version code 4) includes payment screenshot review.
-            The APK is about 43 MB. It checks visible wording only and cannot
-            confirm that funds arrived. The earlier v1.1.1 APK is missing its
-            JavaScript bundle; use this corrected release.
+            Version 1.1.3 (version code 5) includes payment screenshot review
+            and fixes multipart screenshot uploads. The APK is about 43 MB. It
+            checks visible wording only and cannot confirm that funds arrived.
+            Use this release; v1.1.1 could not launch, and v1.1.2 could not
+            upload screenshots.
           </p>
         </header>
 
@@ -68,7 +69,7 @@ export default function DownloadAppPage() {
               <p>
                 SHA-256:{" "}
                 <code>
-                  1361BDF2E5F52FE56721EAFFC0BD454D2AE8F55A009FCDE316D2B24F954BC893
+                  3DB544057A11CA20A09806DB96A1DC95463713B38E746FB3430298A692CED9B7
                 </code>
               </p>
             </div>
