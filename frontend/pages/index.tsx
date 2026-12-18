@@ -5,6 +5,7 @@ import { detectionsApi } from "../lib/api/detections";
 import { ApiError } from "../lib/api/client";
 import { systemApi } from "../lib/api/system";
 import { SkeletonTable } from "../components/SkeletonTable";
+import { PaymentScreenshotChecker } from "../components/PaymentScreenshotChecker";
 
 type Detection = {
   id: number;
@@ -1086,6 +1087,8 @@ export default function Home() {
           </div>
         )}
       </section>
+
+      <PaymentScreenshotChecker />
 
       {/* ================================
           APK INTELLIGENCE

@@ -36,6 +36,13 @@
         }
       ],
       [
+        "expo-image-picker",
+        {
+          "photosPermission": "UPI Shield accesses selected screenshots only to review visible payment text.",
+          "microphonePermission": false
+        }
+      ],
+      [
         "expo-share-intent",
         {
           "disableIOS": true,

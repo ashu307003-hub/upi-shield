@@ -490,6 +490,46 @@ select {
   margin-top: 14px;
 }
 
+.analyzer-panel .payment-review-caveat,
+.analyzer-panel .payment-review-error {
+  margin: 12px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.analyzer-panel .payment-review-caveat {
+  color: var(--muted);
+}
+
+.analyzer-panel .payment-review-error {
+  color: #8d3932;
+}
+
+.payment-review-result {
+  margin-top: 14px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.payment-review-result h3 {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+
+.payment-review-result p {
+  margin: 5px 0;
+}
+
+.payment-review-result ul {
+  margin: 8px 0;
+  padding-left: 18px;
+}
+
 /* ================================
    TABLE
    ================================ */

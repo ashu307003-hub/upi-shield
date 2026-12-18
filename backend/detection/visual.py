@@ -3,6 +3,7 @@ from __future__ import annotations
 from functools import lru_cache
 import logging
 from pathlib import Path
+from io import BytesIO
 from urllib.parse import urlparse
 
 import imagehash
@@ -96,17 +97,34 @@ def _ocr_text(
     """
 
     try:
-        import pytesseract
-
         with Image.open(path) as image:
-            text = pytesseract.image_to_string(
-                image
-            )
-
-        return text[:6000], None
-
+            return _ocr_image(image, f"screenshot {path}")
     except Exception:
         logger.exception("OCR extraction failed for screenshot %s", path)
+        return "", "OCR could not run; OCR evidence was omitted."
+
+
+def ocr_text_from_bytes(
+    content: bytes,
+) -> tuple[str, str | None]:
+    try:
+        with Image.open(BytesIO(content)) as image:
+            return _ocr_image(image, "uploaded payment screenshot")
+    except Exception:
+        logger.exception("OCR could not read uploaded payment screenshot.")
+        return "", "OCR could not run; OCR evidence was omitted."
+
+
+def _ocr_image(
+    image: Image.Image,
+    source: str,
+) -> tuple[str, str | None]:
+    try:
+        import pytesseract
+
+        return pytesseract.image_to_string(image)[:6000], None
+    except Exception:
+        logger.exception("OCR extraction failed for %s", source)
         return "", "OCR could not run; OCR evidence was omitted."
 
 

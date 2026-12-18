@@ -34,6 +34,10 @@ export default function DownloadAppPage() {
               Read the feature guide
             </Link>
           </div>
+          <p className="guide-next-step">
+            Payment screenshot review is available on the website. The current
+            public Android demo does not include this feature yet.
+          </p>
         </header>
 
         <section className="guide-list" aria-label="Download and installation details">

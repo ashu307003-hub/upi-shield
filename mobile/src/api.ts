@@ -94,6 +94,21 @@ export type RiskResult = {
   report: RiskReport;
 };
 
+export type PaymentScreenshotReview = {
+  assessment:
+    | "analysis_unavailable"
+    | "not_enough_text"
+    | "not_payment_receipt"
+    | "warning_signs_detected"
+    | "payment_text_detected";
+  visible_status: "not_detected" | "pending_or_failed" | "success_claimed";
+  amount: string | null;
+  masked_upi_id: string | null;
+  reference_last_four: string | null;
+  signals: string[];
+  notice: string;
+};
+
 export type Dashboard = {
   user: Analyst;
   totals: {
@@ -220,7 +235,9 @@ async function request<T>(
 ): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set("Accept", "application/json");
-  if (init.body) headers.set("Content-Type", "application/json");
+  if (typeof init.body === "string") {
+    headers.set("Content-Type", "application/json");
+  }
   if (token) headers.set("Authorization", `Bearer ${token}`);
 
   const response = await fetch(`${apiUrl}${path}`, {
@@ -410,6 +427,58 @@ export async function captureWebsite(
       brand_keywords: brandKeywords,
     }),
   });
+}
+
+export async function checkPaymentScreenshot(
+  apiUrl: string,
+  token: string,
+  screenshot: {
+    uri: string;
+    fileName?: string | null;
+    mimeType?: string | null;
+  },
+): Promise<PaymentScreenshotReview> {
+  const fileName =
+    screenshot.fileName ||
+    screenshot.uri.split(/[?#]/, 1)[0].split("/").pop() ||
+    "";
+  const extension = fileName.toLowerCase().split(".").pop();
+  const mimeType =
+    screenshot.mimeType?.toLowerCase() ||
+    (extension === "png"
+      ? "image/png"
+      : extension === "webp"
+        ? "image/webp"
+        : extension === "jpg" || extension === "jpeg"
+          ? "image/jpeg"
+          : null);
+  if (!mimeType || !["image/jpeg", "image/png", "image/webp"].includes(mimeType)) {
+    throw new Error("Choose a PNG, JPEG, or WebP screenshot.");
+  }
+
+  const formData = new FormData();
+  // React Native fetch accepts URI-backed file parts; DOM FormData types only model Blob.
+  const nativeFilePart = {
+    uri: screenshot.uri,
+    name: fileName || `payment-screenshot.${extensionForMimeType(mimeType)}`,
+    type: mimeType,
+  } as unknown as Blob;
+  formData.append("screenshot", nativeFilePart);
+  return request<PaymentScreenshotReview>(
+    apiUrl,
+    "/mobile/payment-screenshot/check",
+    token,
+    {
+      method: "POST",
+      body: formData,
+    },
+  );
+}
+
+function extensionForMimeType(mimeType: string): string {
+  if (mimeType === "image/png") return "png";
+  if (mimeType === "image/webp") return "webp";
+  return "jpg";
 }
 
 export async function getGraph(

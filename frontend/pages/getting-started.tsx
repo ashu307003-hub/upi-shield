@@ -15,6 +15,12 @@ const userGuides = [
     next: "Use the result details and report options for follow-up.",
   },
   {
+    title: "Review a payment screenshot",
+    description:
+      "Upload a payment screenshot to check readable wording and warning signs. UPI Shield masks some visible details and does not save this image.",
+    next: "Treat this as a text review only. Confirm payment in your bank or UPI app; a screenshot cannot prove funds arrived.",
+  },
+  {
     title: "Explore website connections",
     description:
       "The connections view summarizes relationships represented by the data available to UPI Shield. An empty or unknown result does not verify a site.",

@@ -1,19 +1,19 @@
+import asyncio
 from collections import Counter
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
 from html import escape
 import hmac
 from io import BytesIO
 import json
 import logging
 import mimetypes
+from pathlib import Path
 import secrets
 import smtplib
 from typing import Literal
 from urllib.parse import parse_qs, quote, urlsplit
 import uuid
-from datetime import datetime, timedelta, timezone
-
-from pathlib import Path
 
 from fastapi import (
     Depends,
@@ -88,6 +88,7 @@ from .db import (
 )
 
 from .detection.scorer import score
+from .detection.visual import ocr_text_from_bytes
 from .evaluation import evaluate_labels
 from .graph.builder import (
     add_observation,
@@ -112,6 +113,10 @@ from .models import (
     RegisterRequest,
     ResendVerificationRequest,
     QrCheckRequest,
+)
+from .payment_screenshot import (
+    PaymentScreenshotReview,
+    review_payment_screenshot_text,
 )
 from .provider_catalog import (
     DOMAIN_CAVEAT,
@@ -2320,6 +2325,56 @@ async def analyze_uploaded_screenshot(
     )
 
     return response_from_record(record)
+
+
+async def _review_payment_screenshot(
+    screenshot: UploadFile,
+) -> PaymentScreenshotReview:
+    if screenshot.content_type not in {
+        "image/png",
+        "image/jpeg",
+        "image/webp",
+    }:
+        raise HTTPException(
+            status_code=400,
+            detail="Upload a PNG, JPEG, or WebP payment screenshot",
+        )
+
+    upload_limit = get_settings().max_upload_mb * 1024 * 1024
+    content = await _read_limited_upload(
+        screenshot,
+        upload_limit,
+        "Payment screenshot",
+    )
+    _validate_screenshot_content(content, screenshot.content_type)
+
+    text, warning = await asyncio.to_thread(
+        ocr_text_from_bytes,
+        content,
+    )
+    return review_payment_screenshot_text(text, warning)
+
+
+@app.post(
+    "/payment-screenshot/check",
+    response_model=PaymentScreenshotReview,
+    dependencies=[Depends(require_api_key)],
+)
+async def check_payment_screenshot(
+    screenshot: UploadFile = File(...),
+) -> PaymentScreenshotReview:
+    return await _review_payment_screenshot(screenshot)
+
+
+@app.post(
+    "/mobile/payment-screenshot/check",
+    response_model=PaymentScreenshotReview,
+    dependencies=[Depends(get_current_user)],
+)
+async def check_mobile_payment_screenshot(
+    screenshot: UploadFile = File(...),
+) -> PaymentScreenshotReview:
+    return await _review_payment_screenshot(screenshot)
 
 
 # ============================================================

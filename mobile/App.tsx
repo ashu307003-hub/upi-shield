@@ -1,9 +1,11 @@
 import { CameraView, useCameraPermissions } from "expo-camera";
+import * as ImagePicker from "expo-image-picker";
 import { StatusBar } from "expo-status-bar";
 import { useShareIntent } from "expo-share-intent";
 import { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  Image,
   Linking,
   Pressable,
   ScrollView,
@@ -19,6 +21,7 @@ import {
   AdminEvent,
   Analyst,
   checkLink,
+  checkPaymentScreenshot,
   checkQr,
   completeMfa,
   captureWebsite,
@@ -34,6 +37,7 @@ import {
   LoginResult,
   logout,
   MfaCompletionResult,
+  PaymentScreenshotReview,
   readSessionToken,
   register,
   RiskResult,
@@ -51,6 +55,7 @@ const mobileEndpoints = resolveMobileEndpoints(
 type Screen =
   | "dashboard"
   | "check"
+  | "payment"
   | "scan"
   | "connections"
   | "guide"
@@ -100,6 +105,11 @@ export default function App() {
   const [result, setResult] = useState<RiskResult | null>(null);
   const [websiteDetection, setWebsiteDetection] =
     useState<WebsiteDetection | null>(null);
+  const [paymentImage, setPaymentImage] =
+    useState<ImagePicker.ImagePickerAsset | null>(null);
+  const [paymentReview, setPaymentReview] =
+    useState<PaymentScreenshotReview | null>(null);
+  const [paymentBusy, setPaymentBusy] = useState(false);
   const [dashboard, setDashboard] = useState<Dashboard | null>(null);
   const [graph, setGraph] = useState<GraphSnapshot | null>(null);
   const [clusters, setClusters] = useState<GraphCluster[]>([]);
@@ -155,7 +165,9 @@ export default function App() {
       setScreen("check");
       setNotice("Shared link received. Tap Check link to review it.");
     } else if (shareIntent.files?.length) {
-      setNotice("Image sharing is not supported yet. Use Scan QR to scan a code with your camera.");
+      setNotice(
+        "Image sharing from other apps is not supported yet. Open Payment to choose a screenshot.",
+      );
     }
     resetShareIntent();
   }, [hasShareIntent, resetShareIntent, shareIntent]);
@@ -227,6 +239,7 @@ export default function App() {
 
   const title = useMemo(() => {
     if (screen === "check") return "Check a website";
+    if (screen === "payment") return "Payment screenshot";
     if (screen === "scan") return "Scan a QR code";
     if (screen === "connections") return "Website connections";
     if (screen === "guide") return "Getting started";
@@ -432,6 +445,63 @@ export default function App() {
     }
   }
 
+  async function handleChoosePaymentScreenshot() {
+    setError("");
+    try {
+      const selection = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ["images"],
+        allowsEditing: false,
+        quality: 1,
+      });
+      if (selection.canceled) return;
+
+      const selectedImage = selection.assets[0];
+      if (!selectedImage) {
+        setError("No payment screenshot was selected.");
+        return;
+      }
+
+      setPaymentImage(selectedImage);
+      setPaymentReview(null);
+      setNotice("");
+    } catch (pickerError: unknown) {
+      setError(
+        pickerError instanceof Error
+          ? pickerError.message
+          : "Could not open your photo library.",
+      );
+    }
+  }
+
+  async function handlePaymentScreenshotReview() {
+    if (!token || !apiUrl || !paymentImage) {
+      setError("Choose a payment screenshot first.");
+      return;
+    }
+
+    setError("");
+    setNotice("");
+    setPaymentReview(null);
+    setPaymentBusy(true);
+    try {
+      setPaymentReview(
+        await checkPaymentScreenshot(apiUrl, token, {
+          uri: paymentImage.uri,
+          fileName: paymentImage.fileName,
+          mimeType: paymentImage.mimeType,
+        }),
+      );
+    } catch (reviewError: unknown) {
+      setError(
+        reviewError instanceof Error
+          ? reviewError.message
+          : "Could not review this payment screenshot.",
+      );
+    } finally {
+      setPaymentBusy(false);
+    }
+  }
+
   async function handleQrScan(data: string) {
     if (!token || !apiUrl || scanned) return;
     setScanned(true);
@@ -469,6 +539,8 @@ export default function App() {
     setToken(null);
     setUser(null);
     setDashboard(null);
+    setPaymentImage(null);
+    setPaymentReview(null);
     setPassword("");
     setMfaChallenge(null);
     setMfaCode("");
@@ -883,6 +955,48 @@ export default function App() {
           </View>
         ) : null}
 
+        {screen === "payment" ? (
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Review a payment screenshot</Text>
+            <Text style={styles.bodyText}>
+              Choose a receipt image to check its readable payment wording.
+              UPI Shield does not contact a bank or verify that money arrived.
+            </Text>
+            <PrimaryButton
+              disabled={paymentBusy}
+              label={paymentImage ? "Choose a different image" : "Choose screenshot"}
+              onPress={() => void handleChoosePaymentScreenshot()}
+              secondary
+            />
+            {paymentImage ? (
+              <>
+                <Image
+                  accessibilityLabel="Selected payment screenshot preview"
+                  source={{ uri: paymentImage.uri }}
+                  style={styles.paymentPreview}
+                  resizeMode="contain"
+                />
+                <PrimaryButton
+                  disabled={paymentBusy}
+                  label={paymentBusy ? "Reviewing…" : "Review screenshot"}
+                  onPress={() => void handlePaymentScreenshotReview()}
+                />
+              </>
+            ) : null}
+            <Text style={styles.hint}>
+              The image is processed for this check and is not saved by this
+              feature. Never upload an image showing your UPI PIN or OTP.
+            </Text>
+            {paymentReview ? (
+              <PaymentScreenshotReviewCard review={paymentReview} />
+            ) : null}
+            <Text style={styles.reportScope}>
+              A screenshot cannot prove that money reached the recipient.
+              Confirm the transaction in your bank or UPI app.
+            </Text>
+          </View>
+        ) : null}
+
         {screen === "scan" ? (
           <View style={styles.card}>
             <Text style={styles.cardTitle}>Scan before paying</Text>
@@ -965,6 +1079,7 @@ export default function App() {
         <Tab active={screen === "guide"} label="Guide" onPress={() => setScreen("guide")} />
         <Tab active={screen === "profile"} label="Profile" onPress={() => setScreen("profile")} />
         <Tab active={screen === "check"} label="Analyze" onPress={() => setScreen("check")} />
+        <Tab active={screen === "payment"} label="Payment" onPress={() => setScreen("payment")} />
         <Tab active={screen === "scan"} label="Scan QR" onPress={() => setScreen("scan")} />
         {user.is_admin ? (
           <Tab active={screen === "admin"} label="Admin" onPress={() => setScreen("admin")} />
@@ -1057,6 +1172,11 @@ function GettingStartedView() {
       title: "Scan a QR code",
       description:
         "Allow camera access, scan the code, and review the result before taking action. Scanning never approves or starts a payment.",
+    },
+    {
+      title: "Review a payment screenshot",
+      description:
+        "Choose a receipt image to review visible payment wording. The image is not saved by this feature, and the result cannot confirm that funds arrived.",
     },
     {
       title: "Review connections and saved checks",
@@ -1516,6 +1636,51 @@ function RiskCard({ result }: { result: RiskResult | null }) {
   );
 }
 
+function PaymentScreenshotReviewCard({
+  review,
+}: {
+  review: PaymentScreenshotReview;
+}) {
+  const title = {
+    analysis_unavailable: "Text review unavailable",
+    not_enough_text: "Not enough readable text",
+    not_payment_receipt: "No payment receipt text found",
+    warning_signs_detected: "Warning wording found",
+    payment_text_detected: "Payment-related text found",
+  }[review.assessment];
+
+  return (
+    <View style={styles.reportCard}>
+      <Text style={styles.reportEyebrow}>SCREENSHOT TEXT REVIEW</Text>
+      <Text style={styles.reportTitle}>{title}</Text>
+      {review.visible_status !== "not_detected" ? (
+        <Text style={styles.bodyText}>
+          Visible status: {review.visible_status === "success_claimed"
+            ? "the screenshot claims success"
+            : "pending or failed"}
+        </Text>
+      ) : null}
+      {review.amount ? (
+        <Text style={styles.signal}>Visible amount: {review.amount}</Text>
+      ) : null}
+      {review.masked_upi_id ? (
+        <Text style={styles.signal}>UPI ID in image: {review.masked_upi_id}</Text>
+      ) : null}
+      {review.reference_last_four ? (
+        <Text style={styles.signal}>
+          Reference ending: {review.reference_last_four}
+        </Text>
+      ) : null}
+      {review.signals.map((signal, index) => (
+        <Text key={`${index}-${signal}`} style={styles.signal}>
+          {signal}
+        </Text>
+      ))}
+      <Text style={styles.reportScope}>{review.notice}</Text>
+    </View>
+  );
+}
+
 function PrimaryButton({
   disabled,
   label,
@@ -1873,6 +2038,13 @@ const styles = StyleSheet.create({
     marginTop: 16,
     overflow: "hidden",
     borderRadius: 8,
+    backgroundColor: colors.panelAlt,
+  },
+  paymentPreview: {
+    width: "100%",
+    height: 240,
+    marginTop: 16,
+    borderRadius: 6,
     backgroundColor: colors.panelAlt,
   },
   tabBar: {
