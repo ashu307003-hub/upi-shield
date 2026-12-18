@@ -6,9 +6,20 @@ Yes. The APK is a standalone Android package. Once the file has been transferred
 to or downloaded on the phone, install it from the phone's Downloads or file
 manager. A computer connection is not required for installation or later use.
 
-The version 1.1.1 APK (version code 3) was built for `com.upishield.mobile`,
+The version 1.1.2 APK (version code 4) is built for `com.upishield.mobile`,
 supports Android 7.0 (API 24) and newer, and includes `arm64-v8a` and
-`armeabi-v7a` native libraries. It is 84,038,317 bytes (about 84 MB).
+`armeabi-v7a` native libraries. It is 43,055,182 bytes (about 43 MB).
+
+Use v1.1.2, not the earlier v1.1.1 download. The v1.1.1 APK was accidentally
+packaged as a debug variant without the JavaScript bundle, causing the red
+"Unable to load script" screen and a request for Metro. The v1.1.2 APK includes
+`assets/index.android.bundle`, has a non-debuggable release manifest, and does
+not require Metro.
+
+To build the standalone release APK, run `npm run build:android:release` from
+`mobile/` and use
+`mobile/android/app/build/outputs/apk/release/app-release.apk`. Do not upload
+the APK from `outputs/apk/debug/`.
 
 ## Tester install steps
 
@@ -17,7 +28,7 @@ supports Android 7.0 (API 24) and newer, and includes `arm64-v8a` and
 2. Verify the SHA-256 digest before installing:
 
    ```text
-   395BF45BFDF1E27195B6FA125EE5C402505A218C9B404CB4E3ECDC9770A2651B
+   1361BDF2E5F52FE56721EAFFC0BD454D2AE8F55A009FCDE316D2B24F954BC893
    ```
 
 3. Open the APK from Downloads or the file manager. If Android asks, allow
@@ -53,8 +64,10 @@ operation is not offline-capable:
   and data-loading actions will show connection errors; do not treat an
   uncompleted check as a clean result.
 
-The production health endpoint was reachable during this check. No Android
-device was attached to the build machine, so installation and first launch on a
-separate physical device remain unverified. Complete the `MOB-01`, `MOB-02`,
-`MOB-03`, and `MOB-13` cases in `./BLACK_BOX_TEST_PLAN.md` on a tester's phone
-before marking cross-device installation as tested.
+The production health endpoint was reachable during this check. The v1.1.2 APK
+was installed over the existing app on a physical Android device without
+clearing app data; the app process remained in the foreground after launch.
+Sign-in, screenshot upload, and payment screenshot-review flows still need
+interactive testing. Complete the relevant `MOB-01`, `MOB-02`, `MOB-03`, and
+`MOB-13` cases in `./BLACK_BOX_TEST_PLAN.md` before considering those features
+device-verified.
