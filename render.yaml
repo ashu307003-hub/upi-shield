@@ -23,7 +23,7 @@ services:
       - key: GMAIL_REFRESH_TOKEN
         sync: false
       - key: SCREENSHOT_STORAGE
-        value: local
+        value: google_drive
       - key: GOOGLE_DRIVE_CLIENT_ID
         sync: false
       - key: GOOGLE_DRIVE_CLIENT_SECRET
