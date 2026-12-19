@@ -1,5 +1,9 @@
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+const READ_REQUEST_TIMEOUT_MS = 45_000;
+const WRITE_REQUEST_TIMEOUT_MS = 90_000;
+const READ_RETRY_DELAY_MS = 500;
+const RETRYABLE_READ_STATUSES = new Set([502, 503, 504]);
 
 export class ApiError extends Error {
   constructor(
@@ -47,6 +51,93 @@ function apiPath(path: string) {
   return `${API_BASE_URL.replace(/\/+$/, "")}/${path.replace(/^\/+/, "")}`;
 }
 
+function wait(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
+async function fetchWithRecovery(
+  input: string,
+  init: RequestInit,
+  timeoutMs?: number
+): Promise<Response> {
+  const method = (init.method ?? "GET").toUpperCase();
+  const canRetry = method === "GET" || method === "HEAD";
+  const attempts = canRetry ? 2 : 1;
+  const requestTimeoutMs =
+    timeoutMs ??
+    (canRetry ? READ_REQUEST_TIMEOUT_MS : WRITE_REQUEST_TIMEOUT_MS);
+  const callerSignal = init.signal;
+
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    const controller = new AbortController();
+    let timedOut = false;
+    let retryableFailure = false;
+    let requestError: unknown;
+    const abortFromCaller = () => controller.abort(callerSignal?.reason);
+
+    if (callerSignal?.aborted) {
+      abortFromCaller();
+    } else {
+      callerSignal?.addEventListener("abort", abortFromCaller, { once: true });
+    }
+
+    const timeoutId = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, requestTimeoutMs);
+
+    try {
+      const response = await fetch(input, {
+        ...init,
+        signal: controller.signal,
+      });
+      if (
+        canRetry &&
+        attempt + 1 < attempts &&
+        RETRYABLE_READ_STATUSES.has(response.status)
+      ) {
+        await response.body?.cancel();
+        retryableFailure = true;
+      } else {
+        return response;
+      }
+    } catch (error) {
+      requestError = error;
+      retryableFailure =
+        !callerSignal?.aborted &&
+        (timedOut || error instanceof TypeError);
+    } finally {
+      clearTimeout(timeoutId);
+      callerSignal?.removeEventListener("abort", abortFromCaller);
+    }
+
+    if (callerSignal?.aborted) {
+      throw requestError;
+    }
+
+    if (retryableFailure && attempt + 1 < attempts) {
+      await wait(READ_RETRY_DELAY_MS);
+      continue;
+    }
+
+    const message = timedOut
+      ? canRetry
+        ? "The service is taking longer than expected. It may be starting after inactivity; please try again shortly."
+        : "The request timed out. Check whether it completed before submitting it again."
+      : canRetry
+        ? "Could not connect to UPI Shield. Check your connection and try again."
+        : "Could not confirm the response. Check whether the action completed before repeating it.";
+
+    if (timedOut || requestError instanceof TypeError) {
+      throw new ApiError(message, timedOut ? 408 : 0, requestError);
+    }
+
+    throw requestError;
+  }
+
+  throw new ApiError("Could not connect to UPI Shield.", 0, null);
+}
+
 export function apiUrl(path: string) {
   return apiPath(path);
 }
@@ -72,17 +163,18 @@ async function throwApiError(response: Response): Promise<never> {
 
 export async function apiRequest<T>(
   path: string,
-  init: RequestInit = {}
+  init: RequestInit = {},
+  timeoutMs?: number
 ): Promise<T> {
   const headers = new Headers(init.headers);
   if (typeof init.body === "string" && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
 
-  const response = await fetch(apiPath(path), {
+  const response = await fetchWithRecovery(apiPath(path), {
     ...init,
     headers,
-  });
+  }, timeoutMs);
 
   if (!response.ok) {
     await throwApiError(response);
@@ -96,9 +188,10 @@ export async function apiRequest<T>(
 
 export async function apiBlob(
   path: string,
-  init: RequestInit = {}
+  init: RequestInit = {},
+  timeoutMs?: number
 ): Promise<{ blob: Blob; contentType: string | null }> {
-  const response = await fetch(apiPath(path), init);
+  const response = await fetchWithRecovery(apiPath(path), init, timeoutMs);
   if (!response.ok) {
     await throwApiError(response);
   }

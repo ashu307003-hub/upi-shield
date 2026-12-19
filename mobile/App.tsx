@@ -39,6 +39,7 @@ import {
   RiskResult,
   resetPassword,
   requestPasswordReset,
+  sessionRestoreErrorMessage,
   WebsiteDetection,
 } from "./src/api";
 import { resolveMobileEndpoints } from "./src/config";
@@ -137,8 +138,8 @@ export default function App() {
             setUser(analyst);
           }
         }
-      } catch {
-        if (active) setError("Could not reconnect. Check your connection and sign in again.");
+      } catch (restoreError) {
+        if (active) setError(sessionRestoreErrorMessage(restoreError));
       } finally {
         if (active) setReady(true);
       }
@@ -547,7 +548,7 @@ export default function App() {
   if (configurationError) {
     return (
       <View style={styles.centered}>
-        <StatusBar style="dark" />
+        <StatusBar style="light" />
         <Text style={styles.loginCardTitle}>Configuration required</Text>
         <Text style={styles.bodyText}>{configurationError}</Text>
       </View>
@@ -569,7 +570,7 @@ export default function App() {
         contentContainerStyle={styles.loginPage}
         keyboardShouldPersistTaps="handled"
       >
-        <StatusBar style="dark" />
+        <StatusBar style="light" />
         <View style={styles.loginHero}>
           <View style={styles.loginBrandRow}>
             <View style={styles.brandMark}>
@@ -853,7 +854,7 @@ export default function App() {
 
   return (
     <View style={styles.app}>
-      <StatusBar style="dark" />
+      <StatusBar style="light" />
       <View style={styles.header}>
         <View>
           <Text style={styles.headerKicker}>UPI SHIELD</Text>
@@ -1047,16 +1048,16 @@ export default function App() {
         style={styles.tabBar}
         contentContainerStyle={styles.tabBarContent}
       >
-        <Tab active={screen === "dashboard"} label="Checks" onPress={() => setScreen("dashboard")} />
-        <Tab active={screen === "guide"} label="Guide" onPress={() => setScreen("guide")} />
-        <Tab active={screen === "profile"} label="Profile" onPress={() => setScreen("profile")} />
-        <Tab active={screen === "check"} label="Analyze" onPress={() => setScreen("check")} />
-        <Tab active={screen === "payment"} label="Payment" onPress={() => setScreen("payment")} />
-        <Tab active={screen === "scan"} label="Scan QR" onPress={() => setScreen("scan")} />
+        <Tab active={screen === "dashboard"} icon="LOG" label="Checks" onPress={() => setScreen("dashboard")} />
+        <Tab active={screen === "guide"} icon="?" label="Guide" onPress={() => setScreen("guide")} />
+        <Tab active={screen === "profile"} icon="ID" label="Profile" onPress={() => setScreen("profile")} />
+        <Tab active={screen === "check"} icon="URL" label="Analyze" onPress={() => setScreen("check")} />
+        <Tab active={screen === "payment"} icon="PAY" label="Payment" onPress={() => setScreen("payment")} />
+        <Tab active={screen === "scan"} icon="QR" label="Scan QR" onPress={() => setScreen("scan")} />
         {user.is_admin ? (
-          <Tab active={screen === "admin"} label="Admin" onPress={() => setScreen("admin")} />
+          <Tab active={screen === "admin"} icon="ADM" label="Admin" onPress={() => setScreen("admin")} />
         ) : null}
-        <Tab active={screen === "settings"} label="Settings" onPress={() => setScreen("settings")} />
+        <Tab active={screen === "settings"} icon="SET" label="Settings" onPress={() => setScreen("settings")} />
       </ScrollView>
     </View>
   );
@@ -1131,36 +1132,64 @@ function GettingStartedView() {
   const [linkError, setLinkError] = useState("");
   const steps = [
     {
+      symbol: "WEB",
       title: "Analyze a website",
       description:
         "Enter an authorized HTTPS address and choose Analyze and save website. Review the saved result and its supporting signals.",
     },
     {
+      symbol: "LINK",
       title: "Quick-check a link",
       description:
         "Paste a web or supported UPI link and choose Quick link check. It requests a result from the UPI Shield service.",
     },
     {
+      symbol: "QR",
       title: "Scan a QR code",
       description:
         "Allow camera access, scan the code, and review the result before taking action. Scanning never approves or starts a payment.",
     },
     {
+      symbol: "PAY",
       title: "Review a payment screenshot",
       description:
         "Choose a receipt image to review visible payment wording. The image is not saved by this feature, and the result cannot confirm that funds arrived.",
     },
     {
+      symbol: "LOG",
       title: "Review saved checks",
       description:
         "Use Checks to review saved website analyses and their available evidence.",
     },
     {
+      symbol: "ID",
       title: "Manage your account",
       description:
         "Profile shows your account information. Settings includes sign-out. Admin tools appear only for the designated admin account.",
     },
   ];
+  const websiteFeatures = [
+    { symbol: "IMG", title: "Website screenshot analysis" },
+    { symbol: "APK", title: "Android app-file inspection" },
+    { symbol: "PDF", title: "Downloadable PDF reports" },
+    {
+      symbol: "REF",
+      title: "Provider references and source-linked scam advisories",
+    },
+    { symbol: "MSG", title: "Feedback and scam-report forms" },
+    { symbol: "EXT", title: "Browser extension for supported clicked links" },
+  ];
+
+  function openWebsite(path: string) {
+    setLinkError("");
+    if (!mobileEndpoints.webUrl) {
+      setLinkError("The website address is not configured for this app.");
+      return;
+    }
+    void Linking.openURL(`${mobileEndpoints.webUrl}${path}`).catch(() =>
+      setLinkError("Could not open the website. Check your connection and try again."),
+    );
+  }
 
   return (
     <>
@@ -1174,13 +1203,42 @@ function GettingStartedView() {
         </Text>
       </View>
       <View style={styles.card}>
-        {steps.map((step, index) => (
-          <View key={step.title} style={styles.workItem}>
-            <Text style={styles.workItemMeta}>STEP {index + 1}</Text>
-            <Text style={styles.workItemTitle}>{step.title}</Text>
-            <Text style={styles.bodyText}>{step.description}</Text>
+        {steps.map((step) => (
+          <View key={step.title} style={styles.featureStep}>
+            <View style={styles.featureMark}>
+              <Text style={styles.featureMarkText}>{step.symbol}</Text>
+            </View>
+            <View style={styles.featureStepCopy}>
+              <Text style={styles.workItemTitle}>{step.title}</Text>
+              <Text style={styles.bodyText}>{step.description}</Text>
+            </View>
           </View>
         ))}
+      </View>
+      <View style={styles.card}>
+        <Text style={styles.welcomeKicker}>WEBSITE FEATURES</Text>
+        <Text style={styles.cardTitle}>More tools on the website</Text>
+        <Text style={styles.bodyText}>
+          These tools are not currently in the Android app:
+        </Text>
+        {websiteFeatures.map((feature) => (
+          <View key={feature.title} style={styles.featureStep}>
+            <View style={styles.featureMark}>
+              <Text style={styles.featureMarkText}>{feature.symbol}</Text>
+            </View>
+            <Text style={styles.websiteFeatureTitle}>{feature.title}</Text>
+          </View>
+        ))}
+        <PrimaryButton
+          label="Open website tools"
+          onPress={() => openWebsite("/")}
+          secondary
+        />
+        {linkError ? (
+          <Text accessibilityRole="alert" style={styles.errorText}>
+            {linkError}
+          </Text>
+        ) : null}
       </View>
       <View style={styles.card}>
         <Text style={styles.cardTitle}>Stay safe</Text>
@@ -1204,16 +1262,7 @@ function GettingStartedView() {
           <Pressable
             key={item.path}
             style={[styles.button, styles.buttonSecondary]}
-            onPress={() => {
-              setLinkError("");
-              if (!mobileEndpoints.webUrl) {
-                setLinkError("The website address is not configured for this app.");
-                return;
-              }
-              void Linking.openURL(`${mobileEndpoints.webUrl}${item.path}`).catch(
-                () => setLinkError("Could not open the website. Check your connection and try again."),
-              );
-            }}
+            onPress={() => openWebsite(item.path)}
           >
             <Text style={[styles.buttonText, styles.buttonSecondaryText]}>
               {item.label}
@@ -1649,15 +1698,18 @@ function RiskDot({ verdict }: { verdict: string }) {
 
 function Tab({
   active,
+  icon,
   label,
   onPress,
 }: {
   active: boolean;
+  icon: string;
   label: string;
   onPress: () => void;
 }) {
   return (
     <Pressable onPress={onPress} style={styles.tab}>
+      <Text style={[styles.tabIcon, active && styles.tabIconActive]}>{icon}</Text>
       <Text style={[styles.tabLabel, active && styles.tabLabelActive]}>{label}</Text>
       {active ? <View style={styles.tabIndicator} /> : null}
     </Pressable>
@@ -1665,23 +1717,24 @@ function Tab({
 }
 
 const colors = {
-  background: "#f0f1eb",
-  panel: "#f8f8f4",
-  panelAlt: "#e6e9e0",
-  border: "#d2d7cd",
-  mint: "#315a40",
-  text: "#222b23",
-  muted: "#626d63",
-  placeholder: "#626d63",
-  gold: "#91621f",
-  red: "#a9443d",
-  hero: "#263d2e",
-  heroText: "#f4f4ed",
-  heroMuted: "#c1ceb9",
-  heroAccent: "#d3ddc8",
-  dangerSurface: "#f4e8e6",
-  dangerBorder: "#d9b5b2",
-  infoSurface: "#edf0e9",
+  background: "#090f13",
+  panel: "#111a20",
+  panelAlt: "#17232a",
+  border: "#2b3a42",
+  mint: "#45e6d0",
+  primary: "#c8ff4d",
+  text: "#e6efec",
+  muted: "#b3c1c3",
+  placeholder: "#9aacae",
+  gold: "#ffc15a",
+  red: "#ff7180",
+  hero: "#0c1419",
+  heroText: "#e6efec",
+  heroMuted: "#b3c1c3",
+  heroAccent: "#45e6d0",
+  dangerSurface: "#31191e",
+  dangerBorder: "#7c3b45",
+  infoSurface: "#14262a",
 };
 
 const styles = StyleSheet.create({
@@ -1709,8 +1762,8 @@ const styles = StyleSheet.create({
   loginBrandRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   loginEyebrow: {
     color: colors.heroAccent,
-    fontSize: 10,
-    fontWeight: "700",
+    fontSize: 12,
+    fontWeight: "800",
     letterSpacing: 1.2,
     marginTop: 26,
   },
@@ -1730,11 +1783,11 @@ const styles = StyleSheet.create({
     backgroundColor: colors.panelAlt,
     marginBottom: 0,
   },
-  brandLetter: { color: colors.hero, fontSize: 28, fontWeight: "900" },
+  brandLetter: { color: colors.mint, fontSize: 28, fontWeight: "900" },
   brandTitle: { color: colors.heroText, fontSize: 21, fontWeight: "800" },
   loginSubtitle: { color: colors.heroMuted, fontSize: 14, lineHeight: 22, marginTop: 8 },
   loginGuideLink: { alignSelf: "flex-start", marginTop: 12, paddingVertical: 5 },
-  loginGuideLinkText: { color: colors.heroAccent, fontSize: 12, fontWeight: "700" },
+  loginGuideLinkText: { color: colors.heroAccent, fontSize: 13, fontWeight: "800" },
   loginFormCard: {
     padding: 20,
     borderWidth: 1,
@@ -1744,8 +1797,8 @@ const styles = StyleSheet.create({
   },
   loginCardKicker: {
     color: colors.mint,
-    fontSize: 10,
-    fontWeight: "700",
+    fontSize: 12,
+    fontWeight: "800",
     letterSpacing: 1.2,
   },
   loginCardTitle: {
@@ -1776,7 +1829,7 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.border,
     backgroundColor: colors.panel,
   },
-  headerKicker: { color: colors.mint, fontSize: 10, fontWeight: "800", letterSpacing: 1.5 },
+  headerKicker: { color: colors.mint, fontSize: 12, fontWeight: "900", letterSpacing: 1.5 },
   headerTitle: { color: colors.text, fontSize: 23, fontWeight: "800", marginTop: 4 },
   avatar: {
     width: 42,
@@ -1804,8 +1857,8 @@ const styles = StyleSheet.create({
     fontSize: 15,
   },
   multiline: { minHeight: 106, textAlignVertical: "top", marginTop: 16, marginBottom: 14 },
-  hint: { color: colors.muted, fontSize: 12, lineHeight: 18, marginTop: 9 },
-  errorText: { color: colors.red, fontSize: 12, lineHeight: 18, marginTop: 8 },
+  hint: { color: colors.mint, fontSize: 13, fontWeight: "700", lineHeight: 19, marginTop: 9 },
+  errorText: { color: colors.red, fontSize: 13, fontWeight: "800", lineHeight: 19, marginTop: 8 },
   bodyText: { color: colors.muted, fontSize: 14, lineHeight: 21, marginTop: 8 },
   muted: { color: colors.muted, fontSize: 14 },
   card: {
@@ -1823,6 +1876,40 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: colors.border,
   },
+  featureStep: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 12,
+    marginTop: 15,
+    paddingTop: 14,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  featureStepCopy: { flex: 1 },
+  featureMark: {
+    minWidth: 46,
+    minHeight: 42,
+    paddingHorizontal: 6,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: colors.mint,
+    borderRadius: 4,
+    backgroundColor: colors.infoSurface,
+  },
+  featureMarkText: {
+    color: colors.mint,
+    fontSize: 12,
+    fontWeight: "900",
+    letterSpacing: 0.3,
+  },
+  websiteFeatureTitle: {
+    flex: 1,
+    color: colors.primary,
+    fontSize: 14,
+    fontWeight: "800",
+    lineHeight: 20,
+  },
   workGroup: {
     marginTop: 18,
     paddingTop: 14,
@@ -1830,20 +1917,20 @@ const styles = StyleSheet.create({
     borderTopColor: colors.border,
   },
   workGroupTitle: { color: colors.text, fontSize: 14, fontWeight: "800" },
-  workGroupCount: { color: colors.muted, fontSize: 11, fontWeight: "700" },
+  workGroupCount: { color: colors.primary, fontSize: 12, fontWeight: "800" },
   workItemTitle: { color: colors.text, fontSize: 14, fontWeight: "800", lineHeight: 20 },
   workItemMeta: {
-    color: colors.muted,
-    fontSize: 10,
-    fontWeight: "700",
+    color: colors.mint,
+    fontSize: 12,
+    fontWeight: "800",
     marginTop: 5,
     textTransform: "capitalize",
   },
-  workStatusNote: { color: colors.muted, fontSize: 11, lineHeight: 17, marginTop: 7 },
+  workStatusNote: { color: colors.muted, fontSize: 13, fontWeight: "600", lineHeight: 19, marginTop: 7 },
   workSectionLabel: {
     color: colors.text,
-    fontSize: 11,
-    fontWeight: "700",
+    fontSize: 13,
+    fontWeight: "800",
     marginTop: 10,
   },
   workCriteriaRow: {
@@ -1859,7 +1946,7 @@ const styles = StyleSheet.create({
     borderRadius: 3,
     backgroundColor: colors.mint,
   },
-  workCriteria: { flex: 1, color: colors.muted, fontSize: 12, lineHeight: 18 },
+  workCriteria: { flex: 1, color: colors.muted, fontSize: 13, lineHeight: 19 },
   welcomeCard: {
     padding: 20,
     borderWidth: 1,
@@ -1867,7 +1954,7 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     backgroundColor: colors.panelAlt,
   },
-  welcomeKicker: { color: colors.mint, fontWeight: "800", letterSpacing: 1.3, fontSize: 10 },
+  welcomeKicker: { color: colors.mint, fontWeight: "900", letterSpacing: 1.3, fontSize: 12 },
   welcomeTitle: { color: colors.text, fontWeight: "800", fontSize: 23, marginTop: 8 },
   statsRow: { flexDirection: "row", gap: 9 },
   stat: {
@@ -1882,7 +1969,7 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   statValue: { color: colors.mint, fontSize: 22, fontWeight: "900" },
-  statLabel: { color: colors.muted, fontSize: 11, marginTop: 5 },
+  statLabel: { color: colors.muted, fontSize: 12, fontWeight: "700", marginTop: 5 },
   dangerText: { color: colors.red },
   warningText: { color: colors.gold },
   rowBetween: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
@@ -1897,22 +1984,22 @@ const styles = StyleSheet.create({
   },
   flex: { flex: 1 },
   detectionUrl: { color: colors.text, fontWeight: "700", fontSize: 13 },
-  detectionMeta: { color: colors.muted, fontSize: 11, marginTop: 5, textTransform: "capitalize" },
+  detectionMeta: { color: colors.mint, fontSize: 12, fontWeight: "700", marginTop: 5, textTransform: "capitalize" },
   riskDot: { width: 10, height: 10, borderRadius: 5 },
   dotDanger: { backgroundColor: colors.red },
   dotWarning: { backgroundColor: colors.gold },
-  disclaimer: { color: colors.muted, fontSize: 12, lineHeight: 18, paddingHorizontal: 3 },
+  disclaimer: { color: colors.muted, fontSize: 13, fontWeight: "600", lineHeight: 19, paddingHorizontal: 3 },
   button: {
     minHeight: 50,
     marginTop: 14,
     justifyContent: "center",
     alignItems: "center",
     borderRadius: 6,
-    backgroundColor: colors.mint,
+    backgroundColor: colors.primary,
   },
   buttonSecondary: { backgroundColor: colors.panelAlt, borderWidth: 1, borderColor: colors.border },
   buttonDisabled: { opacity: 0.55 },
-  buttonText: { color: "#ffffff", fontSize: 15, fontWeight: "800" },
+  buttonText: { color: colors.background, fontSize: 15, fontWeight: "900" },
   buttonSecondaryText: { color: colors.text },
   reportCard: {
     padding: 16,
@@ -1923,14 +2010,14 @@ const styles = StyleSheet.create({
     backgroundColor: colors.panel,
   },
   reportDanger: { borderColor: colors.dangerBorder, backgroundColor: colors.dangerSurface },
-  reportEyebrow: { color: colors.mint, fontSize: 10, fontWeight: "800", letterSpacing: 1.2 },
+  reportEyebrow: { color: colors.mint, fontSize: 12, fontWeight: "900", letterSpacing: 1.2 },
   reportTitle: { color: colors.text, fontSize: 19, fontWeight: "800", marginTop: 7 },
   score: { color: colors.gold, fontSize: 27, fontWeight: "900", marginTop: 10 },
-  scoreLabel: { color: colors.muted, fontSize: 11, marginTop: 1, marginBottom: 8 },
+  scoreLabel: { color: colors.muted, fontSize: 13, fontWeight: "700", marginTop: 1, marginBottom: 8 },
   signal: { color: colors.text, fontSize: 13, lineHeight: 20, marginTop: 6 },
-  reportScope: { color: colors.muted, fontSize: 11, lineHeight: 17, marginTop: 13 },
+  reportScope: { color: colors.gold, fontSize: 13, fontWeight: "700", lineHeight: 19, marginTop: 13 },
   payeeBox: { padding: 11, marginTop: 10, borderRadius: 6, backgroundColor: colors.panelAlt },
-  payeeText: { color: colors.text, fontSize: 12, lineHeight: 19 },
+  payeeText: { color: colors.text, fontSize: 13, lineHeight: 20 },
   cameraFrame: {
     height: 310,
     marginTop: 16,
@@ -1946,20 +2033,22 @@ const styles = StyleSheet.create({
     backgroundColor: colors.panelAlt,
   },
   tabBar: {
-    maxHeight: 66,
+    maxHeight: 74,
     borderTopWidth: 1,
     borderTopColor: colors.border,
     backgroundColor: colors.panel,
   },
   tabBarContent: {
-    minHeight: 66,
+    minHeight: 74,
     alignItems: "stretch",
     paddingHorizontal: 4,
     paddingBottom: 6,
   },
-  tab: { minWidth: 76, alignItems: "center", justifyContent: "center", gap: 5 },
-  tabLabel: { color: colors.muted, fontSize: 11, fontWeight: "700" },
-  tabLabelActive: { color: colors.mint },
+  tab: { minWidth: 76, alignItems: "center", justifyContent: "center", gap: 3 },
+  tabIcon: { color: colors.mint, fontSize: 12, fontWeight: "900", letterSpacing: 0.3 },
+  tabIconActive: { color: colors.primary },
+  tabLabel: { color: colors.muted, fontSize: 12, fontWeight: "800" },
+  tabLabelActive: { color: colors.primary },
   tabIndicator: { width: 19, height: 3, borderRadius: 2, backgroundColor: colors.mint },
   message: { padding: 12, borderRadius: 6, marginBottom: 8 },
   errorMessage: { backgroundColor: colors.dangerSurface, borderWidth: 1, borderColor: colors.dangerBorder },
@@ -1972,6 +2061,6 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
   },
-  infoLabel: { color: colors.muted, fontSize: 12, fontWeight: "700" },
+  infoLabel: { color: colors.mint, fontSize: 13, fontWeight: "800" },
   infoValue: { color: colors.text, fontSize: 14, marginTop: 4 },
 });

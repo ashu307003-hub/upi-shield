@@ -3,17 +3,17 @@
   "version": "1.1.3",
   "main": "index.ts",
   "dependencies": {
-    "expo": "~58.0.26",
-    "expo-camera": "~58.0.14",
+    "expo": "~58.1.4",
+    "expo-camera": "~58.0.15",
     "expo-file-system": "~58.0.18",
     "expo-image-picker": "~58.0.10",
     "expo-linking": "~58.0.17",
-    "expo-secure-store": "~58.0.3",
+    "expo-secure-store": "~58.0.4",
     "expo-share-intent": "^9.0.0",
-    "expo-status-bar": "~58.0.5",
+    "expo-status-bar": "~58.0.6",
     "expo-system-ui": "~58.0.7",
     "react": "19.3.0",
-    "react-native": "0.88.1"
+    "react-native": "0.88.2"
   },
   "devDependencies": {
     "@types/react": "~19.3.0",
@@ -23,7 +23,7 @@
   },
   "scripts": {
     "start": "expo start",
-    "test": "node --test tests/logout.test.cjs tests/config.test.cjs tests/payment-screenshot.test.cjs",
+    "test": "node --test tests/logout.test.cjs tests/config.test.cjs tests/payment-screenshot.test.cjs tests/api-recovery.test.cjs",
     "android": "expo run:android",
     "prebuild:android": "expo prebuild --platform android",
     "build:android:debug": "expo prebuild --platform android && cd android && gradlew.bat assembleDebug -PreactNativeArchitectures=armeabi-v7a,arm64-v8a",

@@ -23,22 +23,33 @@
 - Labelled evaluation with precision, recall, F1 and false-positive rate
 - Campaign/infrastructure graph
 
-## Validation performed here
+## Current validation (local, 2026-12-20)
 
-- Python backend source passed `python -m compileall`.
-- The existing local environment shown by the user already reached FastAPI startup, `/health` 200 and `/docs` 200.
-- The UI shown by the user successfully loaded at `localhost:3000`.
+- Backend: 161 tests and 23 subtests passed, including configured-origin CORS and password-reset privacy checks.
+- Web: 4 API-client recovery tests passed; the Next.js production build generated all 21 pages successfully.
+- Mobile: 14 tests passed; TypeScript, lint, Expo Doctor (20/20), and Android JavaScript export passed. The focused network-recovery tests passed 5/5.
+- Docker Compose PostgreSQL, Neo4j, Redis, and Mailpit services were healthy. The API image built locally and returned HTTP 200 for liveness and API docs.
+- On a Samsung SM-M115F using the debug app and local API, account recovery, sign-in/MFA, dashboard, logout/re-login, local website analysis, QR scanning, and payment-screenshot text review were exercised. Authenticated capture and dashboard requests returned HTTP 200. Screenshot review reports visible wording only; it cannot verify that funds arrived.
+- The local API was stopped briefly for an approved offline test. The app showed a fetch-related error; after API restart, the quick-link check succeeded and all local API, website, and Metro endpoints returned HTTP 200.
+- The Windows test environment initially lacked the declared `pytesseract` package and Tesseract executable. Both were installed locally; synthetic receipt text was recognized. The Dockerfile already installs Tesseract. No project dependency manifest change was needed.
+- Website sign-in/MFA completed locally; `/auth/me`, `/detections`, and `/evaluation` returned HTTP 200 after sign-in.
+- CI now defines backend, web, mobile, Android export, and Docker-image checks. GitHub Actions has not yet run; this push is expected to trigger it.
+- A standalone APK build remains unverified: Metro hit `EINVAL` in the OneDrive workspace, and a temporary-copy retry later failed in native CMake. Device verification used the debug variant with Metro from a temporary non-synced copy.
+
+## Live service status
+
+- Before this deployment, the production website, API health/readiness endpoints, and configured-origin CORS preflight returned HTTP 200.
+- Post-deployment health, CORS, and browser checks remain to be verified.
+- The services remain on Render's free plan by user choice. Cold starts and intermittent availability are still possible; client recovery cannot make a sleeping service always-on.
 
 ## Important limitation
 
-A production-quality deep-learning classifier/embedding model cannot honestly be claimed from the current five-row labelled dataset. The delivered system therefore exposes deterministic pHash/OCR/behavioral/domain features and an explainable score. A trained embedding/classifier should be added after a substantially larger labelled corpus is collected and split by campaign/time to avoid leakage.
+A production-quality deep-learning classifier/embedding model cannot honestly be claimed from the current small labelled dataset. The delivered system therefore exposes deterministic pHash/OCR/behavioral/domain features and an explainable score. A trained embedding/classifier should be added only after a substantially larger labelled corpus is collected and split by campaign/time to avoid leakage.
 
-## Next engineering phase
+## Remaining work
 
-- Add analyst authentication/RBAC and audit logging.
-- Add Celery workers and isolated browser execution.
-- Add approved CT/TI/RDAP/provider connectors.
-- Add object storage and evidence hashes.
-- Build campaign clustering jobs from Neo4j.
-- Train/calibrate the ML model on a real labelled corpus.
-- Add CI, API tests, frontend tests and container scanning.
+- Verify GitHub Actions and post-deployment health, CORS, and browser checks.
+- Complete the standalone Android APK build; the tested device build required Metro.
+- Complete remaining cases in `docs/BLACK_BOX_TEST_PLAN.md`.
+- Replace legal placeholders with operator-approved Terms and Privacy details before public use.
+- Consider Celery workers, object storage with evidence hashes, campaign clustering, and stronger model training as later scale-up work.

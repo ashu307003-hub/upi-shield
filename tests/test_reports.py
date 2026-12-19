@@ -1,11 +1,15 @@
+import json
 import unittest
 from datetime import datetime, timezone
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from backend.main import app
+from backend.main import app, load_evaluation_metrics
 from backend.takedown.report import create_report
 
 
@@ -161,6 +165,29 @@ class DashboardReportTests(unittest.TestCase):
             response.json()["detail"],
             "Test results are not available right now.",
         )
+
+    def test_precomputed_evaluation_metrics_skip_request_time_scoring(self):
+        expected = {"samples": 8, "metrics": {"accuracy": 0.75}}
+        with TemporaryDirectory() as directory:
+            metrics_path = Path(directory) / "evaluation_metrics.json"
+            metrics_path.write_text(json.dumps(expected), encoding="utf-8")
+            with (
+                patch("backend.main.EVALUATION_METRICS_PATH", metrics_path),
+                patch("backend.main.evaluate_labels") as evaluate_labels,
+            ):
+                self.assertEqual(load_evaluation_metrics(), expected)
+
+        evaluate_labels.assert_not_called()
+
+    def test_invalid_precomputed_evaluation_metrics_return_service_unavailable(self):
+        with TemporaryDirectory() as directory:
+            metrics_path = Path(directory) / "evaluation_metrics.json"
+            metrics_path.write_text("{", encoding="utf-8")
+            with patch("backend.main.EVALUATION_METRICS_PATH", metrics_path):
+                with self.assertRaises(HTTPException) as raised:
+                    load_evaluation_metrics()
+
+        self.assertEqual(raised.exception.status_code, 503)
 
     def test_pdf_generation_handles_long_and_non_latin_text(self):
         report = create_report(

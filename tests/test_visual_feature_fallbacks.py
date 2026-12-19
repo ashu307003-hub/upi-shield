@@ -53,6 +53,23 @@ class VisualFeatureFallbackTests(unittest.TestCase):
             "Deep image embedding model is unavailable; embedding evidence was omitted.",
         )
 
+    def test_missing_optional_embedding_dependency_is_not_logged_as_an_error(self):
+        visual._embedding_model.cache_clear()
+        try:
+            with (
+                patch.dict(sys.modules, {"timm": None}),
+                self.assertLogs("backend.detection.visual", level="INFO") as logs,
+            ):
+                model = visual._embedding_model()
+        finally:
+            visual._embedding_model.cache_clear()
+
+        self.assertIsNone(model)
+        self.assertTrue(
+            any("optional dependencies" in message for message in logs.output)
+        )
+        self.assertFalse(any("Traceback" in message for message in logs.output))
+
     def test_available_embedding_returns_a_vector_without_warning(self):
         class FakeTensor:
             def unsqueeze(self, _dimension):

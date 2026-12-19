@@ -44,6 +44,7 @@ COPY data/labels.csv ./data/labels.csv
 COPY data/evaluation/ ./data/evaluation/
 
 RUN mkdir -p data/captures data/evidence data/reports data/discovered data/private_ids
+RUN python -c "import json; from pathlib import Path; from backend.evaluation import evaluate_labels; Path('data/evaluation_metrics.json').write_text(json.dumps(evaluate_labels()), encoding='utf-8')"
 
 EXPOSE 8000
 

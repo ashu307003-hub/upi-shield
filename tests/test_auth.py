@@ -43,6 +43,7 @@ from backend.db import (
     save_detection,
 )
 from backend.main import (
+    FRONTEND_ORIGINS,
     _save_detection_with_storage,
     analyst_response,
     app,
@@ -1914,23 +1915,29 @@ class AuthenticationRouteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["email"], user.email)
 
-    def test_password_reset_reports_missing_accounts_and_resolves_mobile_numbers(self):
+    def test_password_reset_does_not_disclose_account_existence(self):
         user = SimpleNamespace(
             id=7,
             email="analyst@example.com",
             full_name="Analyst One",
             is_verified=True,
         )
+        unverified_user = SimpleNamespace(
+            id=8,
+            email="unverified@example.com",
+            full_name="Analyst Two",
+            is_verified=False,
+        )
         with (
             patch(
                 "backend.main.find_analyst_by_identifier",
                 new_callable=AsyncMock,
-                side_effect=[user, user, None],
+                side_effect=[user, user, None, unverified_user, user],
             ) as find_user,
             patch(
                 "backend.main.issue_password_reset_token",
                 new_callable=AsyncMock,
-                return_value="r" * 54,
+                side_effect=["r" * 54, "r" * 54, None],
             ) as issue_token,
             patch("backend.main.FRONTEND_ORIGINS", ("https://dashboard.example",)),
             patch("backend.main.send_email", new_callable=AsyncMock) as send_email,
@@ -1947,19 +1954,29 @@ class AuthenticationRouteTests(unittest.TestCase):
                 "/auth/forgot-password",
                 json={"email": "unknown@example.com"},
             )
+            unverified_response = self.client.post(
+                "/auth/forgot-password",
+                json={"identifier": "unverified@example.com"},
+            )
+            throttled_response = self.client.post(
+                "/auth/forgot-password",
+                json={"identifier": "analyst@example.com"},
+            )
 
         self.assertEqual(existing_response.status_code, 202)
         self.assertEqual(mobile_response.status_code, 202)
-        self.assertIn("email address linked", existing_response.json()["message"])
-        self.assertEqual(missing_response.status_code, 404)
-        self.assertEqual(
-            missing_response.json()["detail"],
-            "No account is registered with that email or mobile number.",
-        )
+        self.assertEqual(missing_response.status_code, 202)
+        self.assertEqual(unverified_response.status_code, 202)
+        self.assertEqual(throttled_response.status_code, 202)
+        self.assertEqual(existing_response.json(), mobile_response.json())
+        self.assertEqual(existing_response.json(), missing_response.json())
+        self.assertEqual(existing_response.json(), unverified_response.json())
+        self.assertEqual(existing_response.json(), throttled_response.json())
+        self.assertIn("does not confirm", existing_response.json()["message"])
         self.assertNotIn("r" * 54, existing_response.text)
         find_user.assert_any_await("analyst@example.com")
         find_user.assert_any_await("+919876543210")
-        self.assertEqual(issue_token.await_count, 2)
+        self.assertEqual(issue_token.await_count, 3)
         self.assertEqual(send_email.await_count, 2)
         self.assertIn(
             "https://dashboard.example/reset-password?token=" + "r" * 54,
@@ -1969,6 +1986,54 @@ class AuthenticationRouteTests(unittest.TestCase):
             "Android app reset code:\n" + "r" * 54,
             send_email.await_args.args[2],
         )
+
+    def test_password_reset_does_not_disclose_ambiguous_identifier(self):
+        with (
+            patch(
+                "backend.main.find_analyst_by_identifier",
+                new_callable=AsyncMock,
+                side_effect=ValueError(
+                    "This mobile number is linked to multiple accounts."
+                ),
+            ),
+            patch("backend.main.logger.warning") as logger_warning,
+        ):
+            response = self.client.post(
+                "/auth/forgot-password",
+                json={"identifier": "+919876543210"},
+            )
+
+        self.assertEqual(response.status_code, 202)
+        self.assertIn("does not confirm", response.json()["message"])
+        self.assertNotIn("multiple accounts", response.text)
+        logger_warning.assert_called_once_with(
+            "Password reset identifier lookup was ambiguous"
+        )
+
+    def test_password_reset_does_not_disclose_rate_limit_status(self):
+        with (
+            patch(
+                "backend.main.enforce_auth_rate_limit",
+                new_callable=AsyncMock,
+                side_effect=HTTPException(
+                    status_code=429,
+                    detail="Too many requests. Try again later.",
+                ),
+            ),
+            patch(
+                "backend.main.find_analyst_by_identifier",
+                new_callable=AsyncMock,
+            ) as find_user,
+        ):
+            response = self.client.post(
+                "/auth/forgot-password",
+                json={"identifier": "analyst@example.com"},
+            )
+
+        self.assertEqual(response.status_code, 202)
+        self.assertIn("does not confirm", response.json()["message"])
+        self.assertNotIn("Retry-After", response.headers)
+        find_user.assert_not_awaited()
 
     def test_password_reset_updates_only_with_a_valid_reset_token(self):
         with patch(
@@ -1991,7 +2056,7 @@ class AuthenticationRouteTests(unittest.TestCase):
         reset_password.assert_any_await("r" * 40, "a-new-strong-password")
         reset_password.assert_any_await("r" * 40, "another-strong-password")
 
-    def test_password_reset_surfaces_mail_provider_failure_for_registered_account(self):
+    def test_password_reset_does_not_disclose_mail_provider_failure(self):
         user = SimpleNamespace(
             id=7,
             email="analyst@example.com",
@@ -2011,14 +2076,19 @@ class AuthenticationRouteTests(unittest.TestCase):
                 new_callable=AsyncMock,
                 side_effect=RuntimeError("provider unavailable"),
             ),
+            patch("backend.main.logger.exception") as logger_exception,
         ):
             response = self.client.post(
                 "/auth/forgot-password",
                 json={"identifier": "analyst@example.com"},
             )
 
-        self.assertEqual(response.status_code, 503)
-        self.assertIn("account was found", response.json()["detail"])
+        self.assertEqual(response.status_code, 202)
+        self.assertIn("does not confirm", response.json()["message"])
+        self.assertNotIn("provider unavailable", response.text)
+        logger_exception.assert_called_once_with(
+            "Password reset email delivery failed"
+        )
 
     def test_password_reset_email_still_supports_android_without_frontend_origin(self):
         user = SimpleNamespace(
@@ -2276,6 +2346,27 @@ class AuthenticationRouteTests(unittest.TestCase):
         self.assertEqual(response.json(), {"status": "ok"})
         database_health.assert_not_awaited()
 
+    def test_cors_preflight_allows_a_configured_frontend_origin(self):
+        self.assertTrue(FRONTEND_ORIGINS)
+        origin = FRONTEND_ORIGINS[0]
+        response = self.client.options(
+            "/captures",
+            headers={
+                "Origin": origin,
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "authorization,content-type",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.headers["access-control-allow-origin"],
+            origin,
+        )
+        self.assertEqual(
+            response.headers["access-control-allow-credentials"],
+            "true",
+        )
 
 if __name__ == "__main__":
     unittest.main()

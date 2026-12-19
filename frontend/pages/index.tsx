@@ -6,6 +6,7 @@ import { ApiError } from "../lib/api/client";
 import { systemApi } from "../lib/api/system";
 import { SkeletonTable } from "../components/SkeletonTable";
 import { PaymentScreenshotChecker } from "../components/PaymentScreenshotChecker";
+import { AndroidAppCallout } from "../components/AndroidAppCallout";
 
 type Detection = {
   id: number;
@@ -77,27 +78,33 @@ export default function Home() {
     detectionsApi
       .list<Detection>()
       .then(setDetections)
-      .catch(() =>
-        setError("We couldn’t load your website checks. Refresh the page and try again.")
-      )
+      .catch((requestError: unknown) => {
+        setError(
+          requestError instanceof ApiError
+            ? requestError.message
+            : "We couldn’t load your website checks. The service may be starting after inactivity; try refreshing shortly."
+        );
+      })
       .finally(() => setLoading(false));
   };
 
   async function loadEvaluation() {
-  setEvaluationLoading(true);
-  setEvaluationError("");
+    setEvaluationLoading(true);
+    setEvaluationError("");
 
-  try {
-    const data = await detectionsApi.evaluation<any>();
-    setEvaluation(data);
-  } catch (e) {
-    setEvaluationError(
-      "We couldn’t load the test results. Please try again."
-    );
-  } finally {
-    setEvaluationLoading(false);
+    try {
+      const data = await detectionsApi.evaluation<any>();
+      setEvaluation(data);
+    } catch (requestError: unknown) {
+      setEvaluationError(
+        requestError instanceof Error
+          ? requestError.message
+          : "We couldn’t load the test results. Please try again."
+      );
+    } finally {
+      setEvaluationLoading(false);
+    }
   }
-}
 
   useEffect(() => {
     load();
@@ -139,6 +146,9 @@ export default function Home() {
   const benign = detections.filter(
     (d) => d.verdict === "benign"
   ).length;
+
+  const countDisplay = (value: number) =>
+    error ? "Unavailable" : loading ? "…" : value;
 
   /*
    * Brand intelligence
@@ -374,8 +384,9 @@ export default function Home() {
           <button
             className="button"
             onClick={load}
+            disabled={loading}
           >
-            Refresh checks
+            {loading ? "Loading checks…" : "Refresh checks"}
           </button>
 
           <Link href="/providers" className="button">
@@ -383,6 +394,14 @@ export default function Home() {
           </Link>
         </div>
       </header>
+
+      {error && (
+        <div className="error-box" role="alert">
+          {error}
+        </div>
+      )}
+
+      <AndroidAppCallout compact />
 
       <div className="report-actions">
         <label className="report-select" htmlFor="report-section">
@@ -438,7 +457,7 @@ export default function Home() {
           </div>
 
           <div className="stat-value">
-            {detections.length}
+            {countDisplay(detections.length)}
           </div>
 
           <div className="stat-note">
@@ -452,7 +471,7 @@ export default function Home() {
           </div>
 
           <div className="stat-value">
-            {phishing}
+            {countDisplay(phishing)}
           </div>
 
           <div className="stat-note warning">
@@ -466,7 +485,7 @@ export default function Home() {
           </div>
 
           <div className="stat-value">
-            {suspicious}
+            {countDisplay(suspicious)}
           </div>
 
           <div className="stat-note warning">
@@ -482,7 +501,11 @@ export default function Home() {
           <div
             className="stat-value"
             style={{
-              color: "var(--green)",
+              color: healthError
+                ? "var(--red)"
+                : health?.status === "degraded"
+                  ? "var(--amber)"
+                  : "var(--green)",
               fontSize: 20,
             }}
           >
@@ -497,7 +520,7 @@ export default function Home() {
 
           <div className="stat-note">
             {healthError
-              ? "Could not connect to the API."
+              ? "The service may be starting after inactivity. Try again shortly."
               : (
                 <>
                   Saved data{" "}
@@ -526,7 +549,7 @@ export default function Home() {
                 Likely scams
               </span>
 
-              <strong>{phishing}</strong>
+              <strong>{countDisplay(phishing)}</strong>
             </div>
 
             <div className="metric-row">
@@ -534,7 +557,7 @@ export default function Home() {
                 Needs a closer look
               </span>
 
-              <strong>{suspicious}</strong>
+              <strong>{countDisplay(suspicious)}</strong>
             </div>
 
             <div className="metric-row">
@@ -542,7 +565,7 @@ export default function Home() {
                 No clear warning signs
               </span>
 
-              <strong>{benign}</strong>
+              <strong>{countDisplay(benign)}</strong>
             </div>
 
             <div className="metric-row">
@@ -551,7 +574,11 @@ export default function Home() {
               </span>
 
               <strong>
-                {(averageRisk * 100).toFixed(0)} / 100
+                {error
+                  ? "Unavailable"
+                  : loading
+                    ? "…"
+                    : `${(averageRisk * 100).toFixed(0)} / 100`}
               </strong>
             </div>
           </div>
@@ -564,74 +591,82 @@ export default function Home() {
 
           <h2>Checks by result</h2>
 
-          <div className="risk-bars">
-            <div className="risk-item">
-              <div>
-                <span>
-                  Likely a scam
-                </span>
+          {loading || error ? (
+            <div className="empty" role={error ? "status" : undefined}>
+              {error
+                ? "Check summary is unavailable until the service responds."
+                : "Loading check summary…"}
+            </div>
+          ) : (
+            <div className="risk-bars">
+              <div className="risk-item">
+                <div>
+                  <span>
+                    Likely a scam
+                  </span>
 
-                <strong>{phishing}</strong>
+                  <strong>{phishing}</strong>
+                </div>
+
+                <div className="risk-bar">
+                  <span
+                    style={{
+                      width: `${detections.length
+                          ? (phishing /
+                            detections.length) *
+                          100
+                          : 0
+                        }%`,
+                    }}
+                  />
+                </div>
               </div>
 
-              <div className="risk-bar">
-                <span
-                  style={{
-                    width: `${detections.length
-                        ? (phishing /
-                          detections.length) *
-                        100
-                        : 0
-                      }%`,
-                  }}
-                />
+              <div className="risk-item">
+                <div>
+                  <span>
+                    Needs a closer look
+                  </span>
+
+                  <strong>{suspicious}</strong>
+                </div>
+
+                <div className="risk-bar">
+                  <span
+                    style={{
+                      width: `${detections.length
+                          ? (suspicious /
+                            detections.length) *
+                          100
+                          : 0
+                        }%`,
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div className="risk-item">
+                <div>
+                  <span>No clear warning signs</span>
+
+                  <strong>{benign}</strong>
+                </div>
+
+                <div className="risk-bar">
+                  <span
+                    style={{
+                      width: `${detections.length
+                          ? (benign /
+                            detections.length) *
+                          100
+                          : 0
+                        }%`,
+                    }}
+                  />
+                </div>
               </div>
             </div>
-
-            <div className="risk-item">
-              <div>
-                <span>
-                  Needs a closer look
-                </span>
-
-                <strong>{suspicious}</strong>
-              </div>
-
-              <div className="risk-bar">
-                <span
-                  style={{
-                    width: `${detections.length
-                        ? (suspicious /
-                          detections.length) *
-                        100
-                        : 0
-                      }%`,
-                  }}
-                />
-              </div>
-            </div>
-
-            <div className="risk-item">
-              <div>
-                <span>No clear warning signs</span>
-
-                <strong>{benign}</strong>
-              </div>
-
-              <div className="risk-bar">
-                <span
-                  style={{
-                    width: `${detections.length
-                        ? (benign /
-                          detections.length) *
-                        100
-                        : 0
-                      }%`,
-                  }}
-                />
-              </div>
-            </div>
-          </div>
+          )}
         </div>
       </section>
 
@@ -648,7 +683,11 @@ export default function Home() {
           <h2>Recent check results</h2>
 
           <div className="trend-chart">
-            {recentTrend.length === 0 ? (
+            {loading ? (
+              <div className="empty">Loading recent checks…</div>
+            ) : error ? (
+              <div className="empty">Recent checks are unavailable.</div>
+            ) : recentTrend.length === 0 ? (
               <div className="empty">
                 No websites have been checked yet.
               </div>
@@ -717,7 +756,11 @@ export default function Home() {
 
           <h2>Most common brands</h2>
 
-          {brandStats.length === 0 ? (
+          {loading ? (
+            <div className="empty">Loading brand data…</div>
+          ) : error ? (
+            <div className="empty">Brand data is unavailable.</div>
+          ) : brandStats.length === 0 ? (
             <div className="empty">
               No brands found yet.
             </div>
@@ -771,10 +814,10 @@ export default function Home() {
   <div className="evaluation-header">
     <div>
       <div className="eyebrow">TEST RESULTS</div>
-      <h2>How well do the checks work?</h2>
+      <h2>How did checks perform on this small test set?</h2>
       <p>
-        These percentages show how the checks performed on a set of websites
-        with known results. They may differ from real-world results.
+        Results use the small, curated test set below. They are not independent
+        or representative validation and do not establish real-world accuracy.
       </p>
     </div>
 
@@ -790,7 +833,7 @@ export default function Home() {
   </div>
 
   {evaluationError ? (
-    <div className="error-box">
+    <div className="error-box" role="alert">
       {evaluationError}
     </div>
   ) : !evaluation ? (
@@ -1185,7 +1228,7 @@ export default function Home() {
           <SkeletonTable label="Loading website checks" columns={5} />
         ) : error ? (
           <div className="error-box">
-            {error}
+            Saved checks are unavailable.
           </div>
         ) : filtered.length === 0 ? (
           <div className="empty">

@@ -30,7 +30,7 @@ Labelled evaluation metrics
 
 ## Stack
 
-- **Frontend:** Next.js 16.4.3, React 18, TypeScript
+- **Frontend:** Next.js 16, React 19, TypeScript
 - **API:** FastAPI, Pydantic
 - **Database:** PostgreSQL 16 / SQLAlchemy async
 - **Queue/cache:** Redis 7 / Celery scaffold
@@ -223,23 +223,27 @@ background crawl jobs will be unavailable. After the API deploys, check
 mobile API and web origins in `mobile/.env` before building the APK; users do
 not enter endpoint addresses in the app.
 
-To build a debug-signed testing APK on Windows with Android Studio and its SDK installed:
+To run the app on a USB-connected Android phone in development mode on Windows:
 
 ```powershell
 cd mobile
-npm install
+npm ci
 $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
-npm run build:android:debug
+$env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
+npm run android
 ```
 
-The APK is written to
-`mobile\android\app\build\outputs\apk\debug\app-debug.apk`. The public GitHub
-demo release is debug-signed for testing only; its signature does not verify
-publisher identity, and it is not a production or Play Store release. Do not
-use it for payments. Production distribution requires a private signing key
-and a secure distribution channel. Install it on a connected Android phone with
-`adb install -r` and that path, or copy the APK to the phone and open it.
+This builds and installs the debug app and starts Metro. Android debug variants
+do not include the JavaScript bundle, so the APK produced by
+`npm run build:android:debug` is not standalone and will not open correctly
+without Metro. For a standalone, debug-signed testing APK, use
+`npm run build:android:release`; it is still for testing only, not a Play Store
+release. Do not use demo builds for payments. Production distribution requires
+a private signing key and a secure distribution channel.
+
+If Metro reports `EINVAL` while reading files under a OneDrive-synced project,
+run the app from a non-synced local copy of the `mobile` folder.
 
 For local SMTP testing with Mailpit, keep `EMAIL_PROVIDER=smtp` and configure
 `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_STARTTLS`,
@@ -280,6 +284,44 @@ deleted by that activity-log cleanup and require a separate retention policy.
 Registration is open to anyone who can reach the application, so deploy behind
 HTTPS, set `FRONTEND_ORIGINS` to the exact frontend origin, and add an invitation
 or organization policy before exposing it publicly.
+
+## Automated checks
+
+The GitHub Actions workflow runs backend tests, web tests and production build,
+mobile tests and static checks, Android JavaScript export, and an API Docker
+image build. It does not publish or deploy the image.
+
+Run the same checks locally:
+
+```powershell
+python -m pip install -r requirements.txt pytest aiosqlite
+python -m pytest -q
+
+cd frontend
+npm ci
+npm test
+npm run build
+cd ..
+
+cd mobile
+npm ci
+npm test
+npx tsc --noEmit
+npm run lint
+npx expo-doctor
+npx expo export --platform android
+cd ..
+
+docker build --tag upi-shield-api:ci .
+```
+
+## Availability on free hosting
+
+Render's free services can sleep after inactivity, so the first API request may
+take longer or fail while the service starts. Web and mobile clients retry a
+failed read request once, but never automatically repeat a write that could
+create duplicate records. This improves recovery but cannot guarantee instant
+or uninterrupted service; that requires an always-on host.
 
 ## Black-box test plan
 
@@ -323,7 +365,9 @@ evidence is served as a download rather than executable page content.
 - `POST /auth/register` — create an account and send an email confirmation link
 - `POST /auth/verify` — confirm an account email address
 - `POST /auth/resend-verification` — request another confirmation email
-- `POST /auth/forgot-password` — request a one-time password reset email
+- `POST /auth/forgot-password` — request a one-time password reset email. The
+  response stays generic across account status, ambiguous identifiers,
+  throttling, and delivery outcomes; delivery failures are logged server-side.
 - `POST /auth/reset-password` — set a new password using the emailed token or code
 - `POST /auth/login` — sign in and start a session
 - `GET /auth/me` — read the active analyst session
@@ -362,6 +406,9 @@ evidence is served as a download rather than executable page content.
 - `POST /community/newsletter/confirm` — confirm an email subscription
 - `POST /community/newsletter/unsubscribe` — unsubscribe using the email token
 - `/admin/community/*` — owner-only submission review, evidence, and alert publishing
+
+The API image precomputes the fixed evaluation dataset during its build so
+dashboard requests return metrics without rescoring screenshots at runtime.
 
 ### Community feedback and advisories
 

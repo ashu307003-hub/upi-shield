@@ -136,6 +136,7 @@ logger = logging.getLogger(__name__)
 PRIVATE_ID_DIRECTORY = Path(__file__).resolve().parents[1] / "data" / "private_ids"
 MAX_ID_CARD_SIZE = 5 * 1024 * 1024
 MAX_SCREENSHOT_PIXELS = 50_000_000
+EVALUATION_METRICS_PATH = Path("data/evaluation_metrics.json")
 
 
 class ArtifactStaticFiles(StaticFiles):
@@ -885,38 +886,41 @@ async def forgot_password(
     credentials: PasswordResetRequest,
     request: Request,
 ) -> dict:
-    await enforce_auth_rate_limit(
-        request,
-        "password-reset-request",
-        limit=3,
-        account=credentials.identifier,
-    )
+    # Keep response details independent of account existence and verification.
+    generic_response = {
+        "message": (
+            "If an eligible account matches these details, reset instructions "
+            "may be sent. This response does not confirm whether an account "
+            "exists or an email was delivered."
+        )
+    }
+    try:
+        await enforce_auth_rate_limit(
+            request,
+            "password-reset-request",
+            limit=3,
+            account=credentials.identifier,
+        )
+    except HTTPException as error:
+        if error.status_code != 429:
+            raise
+        logger.info("Password reset request was rate-limited")
+        return generic_response
+
     try:
         user = await find_analyst_by_identifier(credentials.identifier)
-    except ValueError as error:
-        raise HTTPException(status_code=409, detail=str(error)) from error
-    if user is None:
-        raise HTTPException(
-            status_code=404,
-            detail="No account is registered with that email or mobile number.",
-        )
-    if not user.is_verified:
-        raise HTTPException(
-            status_code=403,
-            detail=(
-                "This account exists, but its email is not confirmed. "
-                "Confirm the email before resetting the password."
-            )
-        )
+    except ValueError:
+        logger.warning("Password reset identifier lookup was ambiguous")
+        return generic_response
+
+    if user is None or not user.is_verified:
+        return generic_response
     token = await issue_password_reset_token(
         user,
         minimum_interval_seconds=60,
     )
     if token is None:
-        raise HTTPException(
-            status_code=429,
-            detail="Please wait one minute before requesting another reset email.",
-        )
+        return generic_response
     if not FRONTEND_ORIGINS:
         logger.warning(
             "Password reset email will contain an Android code only: "
@@ -940,22 +944,11 @@ async def forgot_password(
             token,
             reset_link_message,
         )
-    except (OSError, RuntimeError, smtplib.SMTPException) as error:
+    except (OSError, RuntimeError, smtplib.SMTPException):
         logger.exception("Password reset email delivery failed")
-        raise HTTPException(
-            status_code=503,
-            detail=(
-                "The account was found, but its reset email could not be sent. "
-                "Please try again later."
-            ),
-        ) from error
+        return generic_response
 
-    return {
-        "message": (
-            "Reset instructions were accepted by the mail provider for the "
-            "email address linked to this account. Check your inbox and spam folder."
-        )
-    }
+    return generic_response
 
 
 @app.post("/auth/reset-password")
@@ -2463,10 +2456,40 @@ async def inspect_app_upload(
 # Evaluation
 # ============================================================
 
+def load_evaluation_metrics() -> dict:
+    try:
+        payload = EVALUATION_METRICS_PATH.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return evaluate_labels()
+    except OSError as error:
+        logger.exception("Could not read precomputed evaluation metrics")
+        raise HTTPException(
+            status_code=503,
+            detail="Test results are not available right now.",
+        ) from error
+
+    try:
+        metrics = json.loads(payload)
+    except json.JSONDecodeError as error:
+        logger.exception("Precomputed evaluation metrics are invalid")
+        raise HTTPException(
+            status_code=503,
+            detail="Test results are not available right now.",
+        ) from error
+
+    if not isinstance(metrics, dict):
+        logger.error("Precomputed evaluation metrics must be a JSON object")
+        raise HTTPException(
+            status_code=503,
+            detail="Test results are not available right now.",
+        )
+
+    return metrics
+
+
 @app.get("/evaluation", dependencies=[Depends(require_api_key)])
 async def evaluation() -> dict:
-
-    return evaluate_labels()
+    return await asyncio.to_thread(load_evaluation_metrics)
 
 
 # ============================================================
@@ -2564,7 +2587,9 @@ async def dashboard_report(
 
     if section in {"all", "evaluation"}:
         try:
-            evaluation_data = evaluate_labels()
+            evaluation_data = await asyncio.to_thread(
+                load_evaluation_metrics
+            )
         except FileNotFoundError as error:
             if section == "evaluation":
                 raise HTTPException(

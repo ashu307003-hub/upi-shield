@@ -241,7 +241,7 @@ def _embedding_model():
     """
     Lazily load a pretrained visual embedding model.
 
-    timm is already part of the ML environment.
+    Optional ML dependencies may be absent from the API environment.
 
     If model weights cannot be loaded, the detector
     continues using pHash + layout + OCR instead of
@@ -273,6 +273,13 @@ def _embedding_model():
 
         return model, transform, torch
 
+    except ImportError as error:
+        logger.info(
+            "Deep image embedding is disabled because optional dependencies "
+            "are unavailable: %s",
+            error,
+        )
+        return None
     except Exception:
         logger.exception("Deep image embedding model could not be loaded")
         return None

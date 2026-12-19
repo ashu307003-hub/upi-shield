@@ -2,6 +2,10 @@ import { File } from "expo-file-system";
 import * as SecureStore from "expo-secure-store";
 
 const SESSION_KEY = "upi-shield-session-token";
+const READ_REQUEST_TIMEOUT_MS = 45_000;
+const WRITE_REQUEST_TIMEOUT_MS = 90_000;
+const READ_RETRY_DELAY_MS = 500;
+const RETRYABLE_READ_STATUSES = new Set([502, 503, 504]);
 
 export type Analyst = {
   id: number;
@@ -49,6 +53,13 @@ export class ApiError extends Error {
       super(message);
       this.name = "ApiError";
     }
+}
+
+export function sessionRestoreErrorMessage(error: unknown): string {
+  if (error instanceof ApiError && error.status === 401) {
+    return "Your saved sign-in has expired. Sign in again.";
+  }
+  return "Could not reconnect. Check your connection and sign in again.";
 }
 
 export type RiskReport = {
@@ -117,14 +128,14 @@ export type Dashboard = {
     phishing: number;
     suspicious: number;
   };
-  recent: Array<{
+  recent: {
     id: number;
     url: string;
     brand: string | null;
     score: number;
     verdict: string;
     created_at: string | null;
-  }>;
+  }[];
 };
 
 export type WebsiteDetection = {
@@ -173,11 +184,11 @@ export type AdminOverview = {
   visits: {
     page_views_in_retention_window: number;
     page_views_last_30_days: number;
-    by_page: Array<{ path: string; views: number }>;
+    by_page: { path: string; views: number }[];
   };
   logins_in_retention_window: number;
   detections_stored: number;
-  feature_usage: Array<{ feature: string; uses: number }>;
+  feature_usage: { feature: string; uses: number }[];
 };
 
 export type AdminUser = {
@@ -204,11 +215,99 @@ export async function readSessionToken(): Promise<string | null> {
   return SecureStore.getItemAsync(SESSION_KEY);
 }
 
+function wait(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
+async function fetchWithRecovery(
+  input: string,
+  init: RequestInit,
+  timeoutMs?: number,
+): Promise<Response> {
+  const method = (init.method ?? "GET").toUpperCase();
+  const canRetry = method === "GET" || method === "HEAD";
+  const attempts = canRetry ? 2 : 1;
+  const requestTimeoutMs =
+    timeoutMs ??
+    (canRetry ? READ_REQUEST_TIMEOUT_MS : WRITE_REQUEST_TIMEOUT_MS);
+  const callerSignal = init.signal;
+
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    const controller = new AbortController();
+    let timedOut = false;
+    let retryableFailure = false;
+    let requestError: unknown;
+    const abortFromCaller = () => controller.abort(callerSignal?.reason);
+
+    if (callerSignal?.aborted) {
+      abortFromCaller();
+    } else {
+      callerSignal?.addEventListener("abort", abortFromCaller, { once: true });
+    }
+
+    const timeoutId = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, requestTimeoutMs);
+
+    try {
+      const response = await fetch(input, {
+        ...init,
+        signal: controller.signal,
+      });
+      if (
+        canRetry &&
+        attempt + 1 < attempts &&
+        RETRYABLE_READ_STATUSES.has(response.status)
+      ) {
+        await response.body?.cancel();
+        retryableFailure = true;
+      } else {
+        return response;
+      }
+    } catch (error) {
+      requestError = error;
+      retryableFailure =
+        !callerSignal?.aborted &&
+        (timedOut || error instanceof TypeError);
+    } finally {
+      clearTimeout(timeoutId);
+      callerSignal?.removeEventListener("abort", abortFromCaller);
+    }
+
+    if (callerSignal?.aborted) {
+      throw requestError;
+    }
+
+    if (retryableFailure && attempt + 1 < attempts) {
+      await wait(READ_RETRY_DELAY_MS);
+      continue;
+    }
+
+    const message = timedOut
+      ? canRetry
+        ? "The service is taking longer than expected. It may be starting after inactivity; please try again shortly."
+        : "The request timed out. Check whether it completed before submitting it again."
+      : canRetry
+        ? "Could not connect to UPI Shield. Check your connection and try again."
+        : "Could not confirm the response. Check whether the action completed before repeating it.";
+
+    if (timedOut || requestError instanceof TypeError) {
+      throw new ApiError(message, timedOut ? 408 : 0);
+    }
+
+    throw requestError;
+  }
+
+  throw new ApiError("Could not connect to UPI Shield.", 0);
+}
+
 async function request<T>(
   apiUrl: string,
   path: string,
   token?: string | null,
   init: RequestInit = {},
+  timeoutMs?: number,
 ): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set("Accept", "application/json");
@@ -217,11 +316,22 @@ async function request<T>(
   }
   if (token) headers.set("Authorization", `Bearer ${token}`);
 
-  const response = await fetch(`${apiUrl}${path}`, {
+  const response = await fetchWithRecovery(`${apiUrl}${path}`, {
     ...init,
     headers,
-  });
-  const text = await response.text();
+  }, timeoutMs);
+  let text: string;
+  try {
+    text = await response.text();
+  } catch (error) {
+    if (error instanceof TypeError) {
+      throw new ApiError(
+        "Could not read the UPI Shield response. Check your connection before retrying.",
+        0,
+      );
+    }
+    throw error;
+  }
   let payload: Record<string, unknown> = {};
   if (text) {
     try {
