@@ -145,11 +145,15 @@ export default function AlertsPage() {
           )}
           {!loading && !newsError && news.length === 0 && (
             <div className="panel">
-              <h3>No matching updates in the latest feed refresh</h3>
+              <h3>
+                {newsUpdatedAt
+                  ? "No matching updates in the latest feed refresh"
+                  : "No scheduled news check has completed yet"}
+              </h3>
               <p className="community-intro">
-                The feed is checked twice daily. This does not mean there are
-                no scams; check official sources and your bank for urgent
-                matters.
+                {newsUpdatedAt
+                  ? "The feed is checked twice daily. This does not mean there are no scams; check official sources and your bank for urgent matters."
+                  : "News reports will appear here after a source check completes. This does not mean there are no scams; check official sources and your bank for urgent matters."}
               </p>
             </div>
           )}

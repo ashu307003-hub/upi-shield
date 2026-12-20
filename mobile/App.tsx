@@ -1206,8 +1206,10 @@ function ScamNewsView({
       />
       {!loading && !error && items.length === 0 ? (
         <Text style={styles.bodyText}>
-          No matching headlines were found in the last scheduled check. This
-          does not mean no scams are occurring.
+          {checkedAt
+            ? "No matching headlines were found in the latest feed check."
+            : "No scheduled news check has completed yet."}{" "}
+          This does not mean no scams are occurring.
         </Text>
       ) : null}
       {items.map((item) => (
