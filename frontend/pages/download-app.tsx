@@ -2,7 +2,7 @@ import Head from "next/head";
 import Link from "next/link";
 
 const androidDemoUrl =
-  "https://github.com/ashu307003-hub/upi-shield/releases/download/android-demo-v1.1.3/app-release.apk";
+  "https://github.com/ashu307003-hub/upi-shield/releases/download/android-demo-v1.1.4/app-release.apk";
 
 export default function DownloadAppPage() {
   return (
@@ -35,8 +35,8 @@ export default function DownloadAppPage() {
             </Link>
           </div>
           <p className="guide-next-step">
-            Version 1.1.3 (version code 5) includes payment screenshot review
-            and fixes multipart screenshot uploads. The APK is about 43 MB. It
+            Version 1.1.4 (version code 6) includes payment screenshot review
+            and the public UPI safety Updates tab. The APK is about 43 MB. It
             checks visible wording only and cannot confirm that funds arrived.
             Use this release; v1.1.1 could not launch, and v1.1.2 could not
             upload screenshots.
@@ -69,7 +69,7 @@ export default function DownloadAppPage() {
               <p>
                 SHA-256:{" "}
                 <code>
-                  3DB544057A11CA20A09806DB96A1DC95463713B38E746FB3430298A692CED9B7
+                  7900B9CD3281602010B0A077D6B93A709DB183FE9CFCCF80B1A30905BE2AA52D
                 </code>
               </p>
             </div>
@@ -92,9 +92,9 @@ export default function DownloadAppPage() {
           <p>
             This debug-signed build is for testing only; its signature does not
             verify publisher identity. Do not use it for payments or treat an
-            assessment as a guarantee. The release was installed and launched
-            on a test phone; production signing and interactive feature checks
-            remain outstanding.
+            assessment as a guarantee. Version 1.1.4 has not yet been installed
+            and launched on a test phone; production signing and interactive
+            feature checks remain outstanding.
           </p>
         </aside>
       </main>

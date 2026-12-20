@@ -6,12 +6,13 @@ Yes. The APK is a standalone Android package. Once the file has been transferred
 to or downloaded on the phone, install it from the phone's Downloads or file
 manager. A computer connection is not required for installation or later use.
 
-The version 1.1.3 APK (version code 5) is built for `com.upishield.mobile`,
+The version 1.1.4 APK (version code 6) is built for `com.upishield.mobile`,
 supports Android 7.0 (API 24) and newer, and includes `arm64-v8a` and
-`armeabi-v7a` native libraries. It is 43,100,198 bytes (about 43 MB).
+`armeabi-v7a` native libraries. It is 43,113,138 bytes (about 43 MB).
 
-Use v1.1.3. The v1.1.1 APK was accidentally packaged without the JavaScript
-bundle, causing the red "Unable to load script" screen. Version 1.1.2 included
+Use v1.1.4. It includes the public UPI safety Updates tab. The v1.1.1 APK was
+accidentally packaged without the JavaScript bundle, causing the red "Unable to
+load script" screen. Version 1.1.2 included
 the bundle but its screenshot uploads failed because its multipart file part
 format was unsupported. Version 1.1.3 uses Expo's file-backed Blob format.
 The release APK includes `assets/index.android.bundle` and does not require
@@ -29,7 +30,7 @@ the APK from `outputs/apk/debug/`.
 2. Verify the SHA-256 digest before installing:
 
    ```text
-   3DB544057A11CA20A09806DB96A1DC95463713B38E746FB3430298A692CED9B7
+   7900B9CD3281602010B0A077D6B93A709DB183FE9CFCCF80B1A30905BE2AA52D
    ```
 
 3. Open the APK from Downloads or the file manager. If Android asks, allow
@@ -65,9 +66,11 @@ operation is not offline-capable:
   and data-loading actions will show connection errors; do not treat an
   uncompleted check as a clean result.
 
-The v1.1.3 APK was installed over the existing app on a physical Android device
-without clearing app data, and the app remained running after launch. Automated
-mobile tests pass, but sign-in, screenshot upload, and payment screenshot-review
-flows still need interactive verification on the updated build. Complete the
+The v1.1.4 APK uses the same signing certificate as v1.1.3 and has a higher
+version code, so it can update that installation without uninstalling. Its
+package/version, APK Signature Scheme v2 signature, and bundled JavaScript were
+verified, but this build has not yet been installed and interactively tested on
+a device. Automated mobile tests pass; sign-in, screenshot upload, and payment
+screenshot-review flows still need interactive verification. Complete the
 relevant `MOB-01`, `MOB-02`, `MOB-03`, and `MOB-13` cases in
 `./BLACK_BOX_TEST_PLAN.md` before considering those features device-verified.
