@@ -16,6 +16,17 @@ export type ScamAlert = {
   published_at: string | null;
 };
 
+export type ScamNewsItem = {
+  id: number;
+  title: string;
+  source_name: string;
+  source_url: string;
+  image_url: string | null;
+  published_at: string | null;
+  imported_at: string | null;
+  verification_status: "unverified";
+};
+
 export type CommunitySubmission = {
   id: number;
   kind: "feedback" | "scam_report";
@@ -56,6 +67,15 @@ export const communityApi = {
     apiRequest<{ items: CommunityFeedback[] }>("/community/showcase"),
 
   alerts: () => apiRequest<{ items: ScamAlert[] }>("/community/alerts"),
+
+  news: () =>
+    apiRequest<{
+      items: ScamNewsItem[];
+      last_checked_at: string | null;
+      failed_sources: string[];
+    }>(
+      "/community/news",
+    ),
 
   subscribe: (email: string) =>
     apiRequest<CommunityResponse>("/community/newsletter/subscribe", {

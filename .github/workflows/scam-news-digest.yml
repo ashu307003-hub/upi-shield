@@ -1,0 +1,41 @@
+name: Scheduled UPI safety digest
+
+on:
+  schedule:
+    # GitHub Actions uses UTC; 00:30 and 12:30 UTC are 06:00 and 18:00 IST.
+    - cron: "30 0,12 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scheduled-scam-news-digest
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    env:
+      API_URL: https://upi-shield-api-egbl.onrender.com
+      NEWS_REFRESH_TOKEN: ${{ secrets.NEWS_REFRESH_TOKEN }}
+    steps:
+      - name: Refresh source-linked news and send digest
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$NEWS_REFRESH_TOKEN" ]]; then
+            echo "Configure the NEWS_REFRESH_TOKEN Actions secret first." >&2
+            exit 1
+          fi
+          curl \
+            --fail-with-body \
+            --silent \
+            --show-error \
+            --retry 2 \
+            --retry-delay 10 \
+            --retry-connrefused \
+            --max-time 180 \
+            --request POST \
+            --header "X-News-Refresh-Token: ${NEWS_REFRESH_TOKEN}" \
+            "${API_URL}/community/news/refresh"

@@ -2,7 +2,7 @@ import Head from "next/head";
 import Link from "next/link";
 import { FormEvent, useEffect, useState } from "react";
 import { ApiError } from "../lib/api/client";
-import { ScamAlert, communityApi } from "../lib/api/community";
+import { ScamAlert, ScamNewsItem, communityApi } from "../lib/api/community";
 
 function messageFor(error: unknown) {
   return error instanceof ApiError
@@ -14,8 +14,12 @@ function messageFor(error: unknown) {
 
 export default function AlertsPage() {
   const [alerts, setAlerts] = useState<ScamAlert[]>([]);
+  const [news, setNews] = useState<ScamNewsItem[]>([]);
+  const [newsUpdatedAt, setNewsUpdatedAt] = useState<string | null>(null);
+  const [newsFailedSources, setNewsFailedSources] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
+  const [newsError, setNewsError] = useState("");
   const [email, setEmail] = useState("");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -23,13 +27,21 @@ export default function AlertsPage() {
 
   useEffect(() => {
     let active = true;
-    communityApi
-      .alerts()
-      .then(({ items }) => {
-        if (active) setAlerts(items);
-      })
-      .catch((loadFailure: unknown) => {
-        if (active) setLoadError(messageFor(loadFailure));
+    Promise.allSettled([communityApi.alerts(), communityApi.news()])
+      .then(([alertsResult, newsResult]) => {
+        if (!active) return;
+        if (alertsResult.status === "fulfilled") {
+          setAlerts(alertsResult.value.items);
+        } else {
+          setLoadError(messageFor(alertsResult.reason));
+        }
+        if (newsResult.status === "fulfilled") {
+          setNews(newsResult.value.items);
+          setNewsUpdatedAt(newsResult.value.last_checked_at);
+          setNewsFailedSources(newsResult.value.failed_sources);
+        } else {
+          setNewsError(messageFor(newsResult.reason));
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -69,18 +81,20 @@ export default function AlertsPage() {
           <div className="eyebrow">SCAM ADVISORIES</div>
           <h1>UPI safety updates, with sources</h1>
           <p>
-            We publish an alert only after a moderator checks an attributable
-            source. This feed is not a complete or real-time list of scams.
-            No alert does not mean a payment request is safe.
+            News reports are collected from source feeds twice daily and are
+            labeled unverified. Separate moderator-reviewed advisories are
+            published only after checking an attributable source. Neither list
+            is complete or proof that a payment request is safe.
           </p>
         </header>
 
         <section className="panel community-panel">
           <h2>Get email updates</h2>
           <p className="community-intro">
-            Confirm your email to receive an update when a new verified
-            advisory is published. We don’t send empty daily emails or claim
-            that every scam is reported.
+            Confirm your email to receive a digest when new source-linked
+            reports are found during the 6 AM and 6 PM India-time checks. Empty
+            digests are not sent, and reports are labeled unverified until
+            independently confirmed.
           </p>
           <form className="community-subscribe" onSubmit={subscribe}>
             <label>
@@ -102,9 +116,81 @@ export default function AlertsPage() {
             </button>
           </form>
           <p className="community-intro">
-            You must confirm by email. Each advisory email has an unsubscribe
+            You must confirm by email. Each digest includes an unsubscribe
             link.
           </p>
+        </section>
+
+        <section className="community-showcase" aria-label="Source-linked news">
+          <div className="eyebrow">SOURCE-LINKED NEWS · UNVERIFIED</div>
+          <h2>Latest UPI safety news</h2>
+          <p className="community-intro">
+            These headlines are collected from listed sources. UPI Shield has
+            not independently verified each report; a headline is not proof
+            that a particular person or payment request is fraudulent.
+            {newsUpdatedAt
+              ? ` Last feed refresh: ${new Date(newsUpdatedAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} IST.`
+              : ""}
+          </p>
+          {newsError && (
+            <p className="community-error" role="alert">
+              Could not load the source-linked news feed: {newsError}
+            </p>
+          )}
+          {newsFailedSources.length > 0 && (
+            <p className="community-error" role="status">
+              Some sources could not be refreshed, so this feed may be
+              incomplete. Unavailable sources: {newsFailedSources.join(", ")}.
+            </p>
+          )}
+          {!loading && !newsError && news.length === 0 && (
+            <div className="panel">
+              <h3>No matching updates in the latest feed refresh</h3>
+              <p className="community-intro">
+                The feed is checked twice daily. This does not mean there are
+                no scams; check official sources and your bank for urgent
+                matters.
+              </p>
+            </div>
+          )}
+          {news.map((item) => (
+            <article
+              className="panel community-news-card"
+              key={item.id}
+            >
+              {item.image_url ? (
+                <img
+                  className="community-news-image"
+                  src={item.image_url}
+                  alt=""
+                  loading="lazy"
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                <div
+                  className="community-news-art"
+                  role="img"
+                  aria-label="UPI Shield news illustration"
+                >
+                  <span aria-hidden="true">U</span>
+                  <span>PAYMENT SAFETY UPDATE</span>
+                </div>
+              )}
+              <div className="community-news-copy">
+                <span className="community-news-status">UNVERIFIED REPORT</span>
+                <h3>{item.title}</h3>
+                <p className="community-intro">
+                  Source: {item.source_name}
+                  {item.published_at
+                    ? ` · ${new Date(item.published_at).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" })}`
+                    : ""}
+                </p>
+                <a href={item.source_url} target="_blank" rel="noreferrer">
+                  Read the original report
+                </a>
+              </div>
+            </article>
+          ))}
         </section>
 
         <section className="community-showcase" aria-label="Published advisories">

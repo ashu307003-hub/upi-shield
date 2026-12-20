@@ -14,6 +14,7 @@ from fastapi import (
     Depends,
     File,
     Form,
+    Header,
     HTTPException,
     Request,
     UploadFile,
@@ -34,8 +35,16 @@ from sqlalchemy.exc import IntegrityError
 
 from .auth import consume_auth_rate_limit, send_email
 from .config import get_settings
-from .db import CommunitySubmission, NewsletterSubscriber, ScamAlert, session_factory
+from .db import (
+    CommunitySubmission,
+    NewsletterSubscriber,
+    ScamAlert,
+    ScamNewsFeedRun,
+    ScamNewsItem,
+    session_factory,
+)
 from .models import AuthCredentials
+from .scam_news import NewsItem, fetch_news_items
 
 
 logger = logging.getLogger(__name__)
@@ -44,6 +53,139 @@ MAX_EVIDENCE_PIXELS = 16_000_000
 CONFIRMATION_TTL = timedelta(hours=24)
 CONFIRMATION_COOLDOWN = timedelta(minutes=2)
 HTTP_URL_ADAPTER = TypeAdapter(HttpUrl)
+
+
+async def _send_scam_news_digest(items: list[ScamNewsItem]) -> int:
+    if not items:
+        return 0
+
+    async with session_factory() as session:
+        subscribers = (
+            await session.execute(
+                select(NewsletterSubscriber).where(
+                    NewsletterSubscriber.is_active.is_(True),
+                    NewsletterSubscriber.confirmed_at.is_not(None),
+                )
+            )
+        ).scalars().all()
+        recipients = [
+            (
+                subscriber.id,
+                subscriber.email,
+                _unsubscribe_token(subscriber),
+            )
+            for subscriber in subscribers
+        ]
+
+    failures = 0
+    for subscriber_id, email, unsubscribe_token in recipients:
+        item_lines = [
+            f"- {item.title}\n  Source: {item.source_name}\n  {item.source_url}"
+            for item in items
+        ]
+        body = (
+            "UPI Shield twice-daily UPI safety news digest\n\n"
+            "These are source-linked news reports. UPI Shield has not "
+            "independently verified each report, and a news report is not "
+            "proof that a specific payment request is fraudulent.\n\n"
+            + "\n\n".join(item_lines)
+            + f"\n\nView updates: {_web_origin()}/alerts"
+            + f"\nUnsubscribe: {_web_origin()}/newsletter/unsubscribe"
+            f"?token={unsubscribe_token}"
+            + "\n\nNever share your UPI PIN or OTP."
+        )
+        try:
+            await send_email(
+                email,
+                "UPI Shield: twice-daily UPI safety digest",
+                body,
+            )
+        except (RuntimeError, OSError, SMTPException):
+            failures += 1
+            logger.error(
+                "Could not deliver a scam-news digest to subscriber id %s.",
+                subscriber_id,
+            )
+    return failures
+
+
+async def _refresh_scam_news() -> dict[str, int | list[str]]:
+    fetched_items, failed_sources = await fetch_news_items()
+    if not fetched_items:
+        async with session_factory() as session:
+            session.add(
+                ScamNewsFeedRun(
+                    failed_sources=failed_sources,
+                    items_found=0,
+                    new_items=0,
+                )
+            )
+            await session.commit()
+        return {
+            "new_items": 0,
+            "email_failures": 0,
+            "failed_sources": failed_sources,
+        }
+
+    source_urls = list({item.source_url for item in fetched_items})
+    async with session_factory() as session:
+        known_urls = set(
+            (
+                await session.execute(
+                    select(ScamNewsItem.source_url).where(
+                        ScamNewsItem.source_url.in_(source_urls)
+                    )
+                )
+            ).scalars().all()
+        )
+        new_items = [
+            item for item in fetched_items if item.source_url not in known_urls
+        ]
+        session.add_all(
+            [
+                ScamNewsItem(
+                    source_key=item.source_key,
+                    source_name=item.source_name,
+                    title=item.title,
+                    source_url=item.source_url,
+                    published_at=item.published_at,
+                    image_url=None,
+                )
+                for item in new_items
+            ]
+        )
+        session.add(
+            ScamNewsFeedRun(
+                failed_sources=failed_sources,
+                items_found=len(fetched_items),
+                new_items=len(new_items),
+            )
+        )
+        await session.commit()
+
+    if not new_items:
+        return {
+            "new_items": 0,
+            "email_failures": 0,
+            "failed_sources": failed_sources,
+        }
+
+    async with session_factory() as session:
+        saved_items = (
+            await session.execute(
+                select(ScamNewsItem)
+                .where(ScamNewsItem.source_url.in_(
+                    [item.source_url for item in new_items]
+                ))
+                .order_by(ScamNewsItem.published_at.desc())
+            )
+        ).scalars().all()
+    email_failures = await _send_scam_news_digest(saved_items)
+    return {
+        "new_items": len(saved_items),
+        "email_failures": email_failures,
+        "failed_sources": failed_sources,
+    }
 
 
 class FeedbackRequest(BaseModel):
@@ -513,6 +655,84 @@ def create_community_routers(
                 for alert in alerts
             ]
         }
+
+    @public.get("/news")
+    async def published_news() -> dict[str, object]:
+        async with session_factory() as session:
+            items = (
+                await session.execute(
+                    select(ScamNewsItem)
+                    .order_by(
+                        ScamNewsItem.published_at.desc().nullslast(),
+                        ScamNewsItem.imported_at.desc(),
+                    )
+                    .limit(50)
+                )
+            ).scalars().all()
+            last_run = (
+                await session.execute(
+                    select(ScamNewsFeedRun)
+                    .order_by(ScamNewsFeedRun.checked_at.desc())
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+        return {
+            "items": [
+                {
+                    "id": item.id,
+                    "title": item.title,
+                    "source_name": item.source_name,
+                    "source_url": item.source_url,
+                    "image_url": item.image_url,
+                    "published_at": (
+                        item.published_at.isoformat()
+                        if item.published_at
+                        else None
+                    ),
+                    "imported_at": (
+                        item.imported_at.isoformat()
+                        if item.imported_at
+                        else None
+                    ),
+                    "verification_status": "unverified",
+                }
+                for item in items
+            ],
+            "last_checked_at": (
+                last_run.checked_at.isoformat() if last_run else None
+            ),
+            "failed_sources": last_run.failed_sources if last_run else [],
+        }
+
+    @public.post("/news/refresh", include_in_schema=False)
+    async def refresh_news(
+        refresh_token: str | None = Header(
+            default=None,
+            alias="X-News-Refresh-Token",
+        ),
+    ) -> dict[str, int | list[str]]:
+        expected_token = get_settings().news_refresh_token
+        if not expected_token:
+            raise HTTPException(
+                status_code=503,
+                detail="Scheduled news updates are not configured.",
+            )
+        if not refresh_token or not hmac.compare_digest(
+            refresh_token,
+            expected_token,
+        ):
+            raise HTTPException(status_code=403, detail="Invalid refresh token.")
+        try:
+            return await _refresh_scam_news()
+        except RuntimeError as error:
+            logger.error(
+                "Scheduled scam-news refresh failed (error_type=%s).",
+                type(error).__name__,
+            )
+            raise HTTPException(
+                status_code=503,
+                detail="Scam-news sources are temporarily unavailable.",
+            ) from error
 
     @public.post("/newsletter/subscribe", status_code=202)
     async def subscribe(

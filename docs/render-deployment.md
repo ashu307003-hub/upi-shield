@@ -30,6 +30,7 @@ Set these environment variables in the `upi-shield-api` service:
 - `EMAIL_PROVIDER`: `gmail_api` on Render Free
 - `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN`: Google OAuth credentials (keep them secret)
 - `REPORT_FROM_EMAIL`: Gmail address authorized for sending
+- `NEWS_REFRESH_TOKEN`: unique random secret for the scheduled news-refresh workflow
 
 Only `upisheild03@gmail.com` can use admin tools. This identity is fixed in the
 backend; `ADMIN_EMAIL` and `ADMIN_EMAILS` environment variables are ignored.
@@ -56,6 +57,19 @@ ports. For local development or a paid host that permits SMTP, set
 
 `DATABASE_URL` is supplied by Render from the PostgreSQL database. The backend
 converts standard `postgres://` and `postgresql://` URLs to the asyncpg driver.
+
+## Scheduled UPI safety digest
+
+Generate a random `NEWS_REFRESH_TOKEN` locally, configure it as an environment
+variable on the Render API service, and add the same value as a GitHub Actions
+repository secret with that name. Do not commit the value. The
+`Scheduled UPI safety digest` workflow checks approved RSS feeds at 06:00 and
+18:00 Asia/Kolkata time (00:30 and 12:30 UTC); GitHub may delay scheduled
+runs. It stores matching source headlines as unverified, sends confirmed
+subscribers a digest only when new items are found, and shows an original
+UPI Shield illustration rather than reusing a publisher image without a
+license. The workflow can be run manually from GitHub Actions after both
+secrets are configured.
 
 ## 3. Deploy and verify the API
 

@@ -121,6 +121,23 @@ export type PaymentScreenshotReview = {
   notice: string;
 };
 
+export type ScamNewsItem = {
+  id: number;
+  title: string;
+  source_name: string;
+  source_url: string;
+  image_url: string | null;
+  published_at: string | null;
+  imported_at: string | null;
+  verification_status: "unverified";
+};
+
+export type ScamNewsFeed = {
+  items: ScamNewsItem[];
+  last_checked_at: string | null;
+  failed_sources: string[];
+};
+
 export type Dashboard = {
   user: Analyst;
   totals: {
@@ -499,6 +516,10 @@ export async function getDashboard(
   token: string,
 ): Promise<Dashboard> {
   return request<Dashboard>(apiUrl, "/mobile/dashboard", token);
+}
+
+export async function getScamNews(apiUrl: string): Promise<ScamNewsFeed> {
+  return request<ScamNewsFeed>(apiUrl, "/community/news");
 }
 
 export async function captureWebsite(

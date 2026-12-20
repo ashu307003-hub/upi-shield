@@ -259,6 +259,41 @@ class ScamAlert(Base):
     )
 
 
+class ScamNewsItem(Base):
+    __tablename__ = "scam_news_items"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    source_key: Mapped[str] = mapped_column(String(40), index=True)
+    source_name: Mapped[str] = mapped_column(String(120))
+    title: Mapped[str] = mapped_column(String(240))
+    source_url: Mapped[str] = mapped_column(String(2048), unique=True)
+    image_url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
+    published_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+        index=True,
+    )
+    imported_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        index=True,
+    )
+
+
+class ScamNewsFeedRun(Base):
+    __tablename__ = "scam_news_feed_runs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    checked_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        index=True,
+    )
+    failed_sources: Mapped[list[str]] = mapped_column(JSON, default=list)
+    items_found: Mapped[int] = mapped_column(Integer, default=0)
+    new_items: Mapped[int] = mapped_column(Integer, default=0)
+
+
 class NewsletterSubscriber(Base):
     __tablename__ = "newsletter_subscribers"
 

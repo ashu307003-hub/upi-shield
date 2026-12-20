@@ -1,4 +1,5 @@
 import asyncio
+from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
 import tempfile
@@ -19,7 +20,10 @@ from backend.db import (
     CommunitySubmission,
     NewsletterSubscriber,
     ScamAlert,
+    ScamNewsFeedRun,
+    ScamNewsItem,
 )
+from backend.scam_news import NewsItem
 
 
 class CommunityFeatureTests(unittest.TestCase):
@@ -41,6 +45,8 @@ class CommunityFeatureTests(unittest.TestCase):
                             AnalystUser.__table__,
                             CommunitySubmission.__table__,
                             ScamAlert.__table__,
+                            ScamNewsItem.__table__,
+                            ScamNewsFeedRun.__table__,
                             NewsletterSubscriber.__table__,
                         ],
                     )
@@ -83,6 +89,7 @@ class CommunityFeatureTests(unittest.TestCase):
             return_value=SimpleNamespace(
                 frontend_origins="https://upi-shield.example",
                 mfa_encryption_key="x" * 40,
+                news_refresh_token="news-refresh-test-secret",
             ),
         )
         self.settings_patch.start()
@@ -285,6 +292,70 @@ class CommunityFeatureTests(unittest.TestCase):
         alerts = self.client.get("/community/alerts").json()["items"]
         self.assertEqual(len(alerts), 1)
         self.assertEqual(alerts[0]["source_url"], "https://example.com/advisory")
+
+    def test_scheduled_scam_news_refresh_is_protected_and_idempotent(self):
+        async def create_subscriber():
+            async with self.session_factory() as session:
+                session.add(
+                    NewsletterSubscriber(
+                        email="reader@example.com",
+                        unsubscribe_nonce="unsubscribe-test-nonce",
+                        confirmed_at=datetime.now(timezone.utc),
+                        is_active=True,
+                    )
+                )
+                await session.commit()
+
+        asyncio.run(create_subscriber())
+        news_item = NewsItem(
+            source_key="rbi",
+            source_name="Reserve Bank of India",
+            title="RBI warns about a new UPI payment fraud",
+            source_url="https://rbi.org.in/example?ref=123",
+            published_at=None,
+        )
+        with (
+            patch(
+                "backend.community.fetch_news_items",
+                new_callable=AsyncMock,
+                return_value=([news_item], []),
+            ) as fetch_news,
+            patch(
+                "backend.community.send_email",
+                new_callable=AsyncMock,
+            ) as send_email,
+        ):
+            denied = self.client.post("/community/news/refresh")
+            self.assertEqual(denied.status_code, 403)
+            fetch_news.assert_not_awaited()
+
+            headers = {"X-News-Refresh-Token": "news-refresh-test-secret"}
+            first = self.client.post(
+                "/community/news/refresh",
+                headers=headers,
+            )
+            replay = self.client.post(
+                "/community/news/refresh",
+                headers=headers,
+            )
+
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(first.json()["new_items"], 1)
+        self.assertEqual(replay.status_code, 200)
+        self.assertEqual(replay.json()["new_items"], 0)
+        send_email.assert_awaited_once()
+        self.assertIn("not independently verified", send_email.await_args.args[2])
+        self.assertIn(
+            "https://rbi.org.in/example?ref=123",
+            send_email.await_args.args[2],
+        )
+
+        feed = self.client.get("/community/news")
+        self.assertEqual(feed.status_code, 200)
+        self.assertEqual(feed.json()["items"][0]["verification_status"], "unverified")
+        self.assertIsNone(feed.json()["items"][0]["image_url"])
+        self.assertIsNotNone(feed.json()["last_checked_at"])
+        self.assertEqual(feed.json()["failed_sources"], [])
 
 
 if __name__ == "__main__":

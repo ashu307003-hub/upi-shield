@@ -34,6 +34,8 @@ services:
         sync: false
       - key: REPORT_FROM_EMAIL
         sync: false
+      - key: NEWS_REFRESH_TOKEN
+        sync: false
       - key: CRAWL_ALLOWLIST
         value: 127.0.0.1,localhost
 

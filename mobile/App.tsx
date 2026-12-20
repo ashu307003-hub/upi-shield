@@ -29,6 +29,7 @@ import {
   getAdminData,
   getAnalyst,
   getDashboard,
+  getScamNews,
   login,
   LoginResult,
   logout,
@@ -37,6 +38,7 @@ import {
   readSessionToken,
   register,
   RiskResult,
+  ScamNewsItem,
   resetPassword,
   requestPasswordReset,
   sessionRestoreErrorMessage,
@@ -51,6 +53,7 @@ const mobileEndpoints = resolveMobileEndpoints(
 
 type Screen =
   | "dashboard"
+  | "news"
   | "check"
   | "payment"
   | "scan"
@@ -107,6 +110,13 @@ export default function App() {
     useState<PaymentScreenshotReview | null>(null);
   const [paymentBusy, setPaymentBusy] = useState(false);
   const [dashboard, setDashboard] = useState<Dashboard | null>(null);
+  const [scamNews, setScamNews] = useState<ScamNewsItem[]>([]);
+  const [newsCheckedAt, setNewsCheckedAt] = useState<string | null>(null);
+  const [newsFailedSources, setNewsFailedSources] = useState<string[]>([]);
+  const [newsLoading, setNewsLoading] = useState(false);
+  const [newsError, setNewsError] = useState("");
+  const [newsRefreshVersion, setNewsRefreshVersion] = useState(0);
+  const [showPublicNews, setShowPublicNews] = useState(false);
   const [adminData, setAdminData] = useState<{
     overview: AdminOverview;
     users: AdminUser[];
@@ -220,10 +230,45 @@ export default function App() {
     };
   }, [apiUrl, screen, token, user?.is_admin]);
 
+  useEffect(() => {
+    if (
+      !apiUrl ||
+      (screen !== "news" && !(showPublicNews && !user))
+    ) {
+      return;
+    }
+    let active = true;
+    setNewsLoading(true);
+    setNewsError("");
+    getScamNews(apiUrl)
+      .then((feed) => {
+        if (!active) return;
+        setScamNews(feed.items);
+        setNewsCheckedAt(feed.last_checked_at);
+        setNewsFailedSources(feed.failed_sources);
+      })
+      .catch((loadError: unknown) => {
+        if (active) {
+          setNewsError(
+            loadError instanceof Error
+              ? loadError.message
+              : "Could not load scam-news updates.",
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setNewsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [apiUrl, newsRefreshVersion, screen, showPublicNews, user]);
+
   const title = useMemo(() => {
     if (screen === "check") return "Check a website";
     if (screen === "payment") return "Payment screenshot";
     if (screen === "scan") return "Scan a QR code";
+    if (screen === "news") return "UPI safety updates";
     if (screen === "guide") return "Getting started";
     if (screen === "profile") return "My profile";
     if (screen === "admin") return "Admin tools";
@@ -848,6 +893,32 @@ export default function App() {
             </>
           )}
         </View>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => setShowPublicNews((visible) => !visible)}
+          style={styles.loginGuideLink}
+        >
+          <Text style={styles.loginGuideLinkText}>
+            {showPublicNews
+              ? "Hide UPI safety updates"
+              : "Read the latest UPI safety updates"}
+          </Text>
+        </Pressable>
+        {showPublicNews ? (
+          <ScamNewsView
+            items={scamNews}
+            checkedAt={newsCheckedAt}
+            failedSources={newsFailedSources}
+            loading={newsLoading}
+            error={newsError}
+            onOpenSource={(url) => {
+              void Linking.openURL(url).catch(() =>
+                setNewsError("Could not open the source. Check your connection."),
+              );
+            }}
+            onRefresh={() => setNewsRefreshVersion((version) => version + 1)}
+          />
+        ) : null}
       </ScrollView>
     );
   }
@@ -893,10 +964,28 @@ export default function App() {
         ) : null}
 
         {screen === "guide" ? <GettingStartedView /> : null}
+        {screen === "news" ? (
+          <ScamNewsView
+            items={scamNews}
+            checkedAt={newsCheckedAt}
+            failedSources={newsFailedSources}
+            loading={newsLoading}
+            error={newsError}
+            onOpenSource={(url) => {
+              void Linking.openURL(url).catch(() =>
+                setNewsError("Could not open the source. Check your connection."),
+              );
+            }}
+            onRefresh={() => setNewsRefreshVersion((version) => version + 1)}
+          />
+        ) : null}
 
         {screen === "check" ? (
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>Check a website or payment link</Text>
+            <FeatureHeading
+              icon="🌐"
+              title="Check a website or payment link"
+            />
             <Text style={styles.bodyText}>
               Analyze a website and save the result to your dashboard, or run a quick check on a shared web or UPI link.
             </Text>
@@ -939,7 +1028,10 @@ export default function App() {
 
         {screen === "payment" ? (
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>Review a payment screenshot</Text>
+            <FeatureHeading
+              icon="🧾"
+              title="Review a payment screenshot"
+            />
             <Text style={styles.bodyText}>
               Choose a receipt image to check its readable payment wording.
               UPI Shield does not contact a bank or verify that money arrived.
@@ -981,7 +1073,7 @@ export default function App() {
 
         {screen === "scan" ? (
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>Scan before paying</Text>
+            <FeatureHeading icon="▦" title="Scan before paying" />
             <Text style={styles.bodyText}>
               Point the camera at a QR code. UPI Shield checks web links or the payee address in supported UPI payment QR codes.
             </Text>
@@ -1048,17 +1140,117 @@ export default function App() {
         style={styles.tabBar}
         contentContainerStyle={styles.tabBarContent}
       >
-        <Tab active={screen === "dashboard"} icon="LOG" label="Checks" onPress={() => setScreen("dashboard")} />
-        <Tab active={screen === "guide"} icon="?" label="Guide" onPress={() => setScreen("guide")} />
-        <Tab active={screen === "profile"} icon="ID" label="Profile" onPress={() => setScreen("profile")} />
-        <Tab active={screen === "check"} icon="URL" label="Analyze" onPress={() => setScreen("check")} />
-        <Tab active={screen === "payment"} icon="PAY" label="Payment" onPress={() => setScreen("payment")} />
-        <Tab active={screen === "scan"} icon="QR" label="Scan QR" onPress={() => setScreen("scan")} />
+        <Tab active={screen === "dashboard"} icon="🗂️" label="Checks" onPress={() => setScreen("dashboard")} />
+        <Tab active={screen === "news"} icon="📰" label="Updates" onPress={() => setScreen("news")} />
+        <Tab active={screen === "guide"} icon="💡" label="Guide" onPress={() => setScreen("guide")} />
+        <Tab active={screen === "profile"} icon="👤" label="Profile" onPress={() => setScreen("profile")} />
+        <Tab active={screen === "check"} icon="🌐" label="Analyze" onPress={() => setScreen("check")} />
+        <Tab active={screen === "payment"} icon="🧾" label="Payment" onPress={() => setScreen("payment")} />
+        <Tab active={screen === "scan"} icon="▦" label="Scan QR" onPress={() => setScreen("scan")} />
         {user.is_admin ? (
-          <Tab active={screen === "admin"} icon="ADM" label="Admin" onPress={() => setScreen("admin")} />
+          <Tab active={screen === "admin"} icon="📊" label="Admin" onPress={() => setScreen("admin")} />
         ) : null}
-        <Tab active={screen === "settings"} icon="SET" label="Settings" onPress={() => setScreen("settings")} />
+        <Tab active={screen === "settings"} icon="⚙️" label="Settings" onPress={() => setScreen("settings")} />
       </ScrollView>
+    </View>
+  );
+}
+
+function ScamNewsView({
+  checkedAt,
+  error,
+  failedSources,
+  items,
+  loading,
+  onOpenSource,
+  onRefresh,
+}: {
+  checkedAt: string | null;
+  error: string;
+  failedSources: string[];
+  items: ScamNewsItem[];
+  loading: boolean;
+  onOpenSource: (url: string) => void;
+  onRefresh: () => void;
+}) {
+  return (
+    <View style={styles.card}>
+      <Text style={styles.welcomeKicker}>SOURCE-LINKED · UNVERIFIED</Text>
+      <Text style={styles.welcomeTitle}>UPI safety updates</Text>
+      <Text style={styles.bodyText}>
+        Headlines are collected from source feeds. UPI Shield has not
+        independently verified each report; a headline is not proof that a
+        payment request is fraudulent.
+      </Text>
+      {checkedAt ? (
+        <Text style={styles.newsMeta}>
+          Last feed check:{" "}
+          {new Date(checkedAt).toLocaleString("en-IN", {
+            timeZone: "Asia/Kolkata",
+          })}{" "}
+          IST
+        </Text>
+      ) : null}
+      {failedSources.length > 0 ? (
+        <Message
+          tone="info"
+          text={`Some news sources could not be refreshed: ${failedSources.join(", ")}.`}
+        />
+      ) : null}
+      {error ? <Message tone="error" text={error} /> : null}
+      <PrimaryButton
+        disabled={loading}
+        label={loading ? "Refreshing…" : "Refresh updates"}
+        onPress={onRefresh}
+        secondary
+      />
+      {!loading && !error && items.length === 0 ? (
+        <Text style={styles.bodyText}>
+          No matching headlines were found in the last scheduled check. This
+          does not mean no scams are occurring.
+        </Text>
+      ) : null}
+      {items.map((item) => (
+        <View key={item.id} style={styles.newsCard}>
+          {item.image_url ? (
+            <Image
+              accessibilityLabel="Source-provided news image"
+              source={{ uri: item.image_url }}
+              style={styles.newsImage}
+              resizeMode="cover"
+            />
+          ) : (
+            <View
+              accessibilityLabel="UPI Shield news illustration"
+              style={styles.newsArt}
+            >
+              <Text style={styles.newsArtMark} accessibilityElementsHidden>
+                U
+              </Text>
+              <Text style={styles.newsArtLabel}>PAYMENT SAFETY UPDATE</Text>
+            </View>
+          )}
+          <View style={styles.newsCopy}>
+            <Text style={styles.newsStatus}>UNVERIFIED REPORT</Text>
+            <Text style={styles.newsTitle}>{item.title}</Text>
+            <Text style={styles.newsMeta}>
+              {item.source_name}
+              {item.published_at
+                ? ` · ${new Date(item.published_at).toLocaleDateString("en-IN", {
+                    timeZone: "Asia/Kolkata",
+                  })}`
+                : ""}
+            </Text>
+            <Pressable
+              accessibilityRole="link"
+              onPress={() => onOpenSource(item.source_url)}
+              style={styles.newsLink}
+            >
+              <Text style={styles.linkText}>Read original report ↗</Text>
+            </Pressable>
+          </View>
+        </View>
+      ))}
     </View>
   );
 }
@@ -1132,52 +1324,52 @@ function GettingStartedView() {
   const [linkError, setLinkError] = useState("");
   const steps = [
     {
-      symbol: "WEB",
+      symbol: "🌐",
       title: "Analyze a website",
       description:
         "Enter an authorized HTTPS address and choose Analyze and save website. Review the saved result and its supporting signals.",
     },
     {
-      symbol: "LINK",
+      symbol: "🔗",
       title: "Quick-check a link",
       description:
         "Paste a web or supported UPI link and choose Quick link check. It requests a result from the UPI Shield service.",
     },
     {
-      symbol: "QR",
+      symbol: "▦",
       title: "Scan a QR code",
       description:
         "Allow camera access, scan the code, and review the result before taking action. Scanning never approves or starts a payment.",
     },
     {
-      symbol: "PAY",
+      symbol: "🧾",
       title: "Review a payment screenshot",
       description:
         "Choose a receipt image to review visible payment wording. The image is not saved by this feature, and the result cannot confirm that funds arrived.",
     },
     {
-      symbol: "LOG",
+      symbol: "🗂️",
       title: "Review saved checks",
       description:
         "Use Checks to review saved website analyses and their available evidence.",
     },
     {
-      symbol: "ID",
+      symbol: "👤",
       title: "Manage your account",
       description:
         "Profile shows your account information. Settings includes sign-out. Admin tools appear only for the designated admin account.",
     },
   ];
   const websiteFeatures = [
-    { symbol: "IMG", title: "Website screenshot analysis" },
-    { symbol: "APK", title: "Android app-file inspection" },
-    { symbol: "PDF", title: "Downloadable PDF reports" },
+    { symbol: "🖼️", title: "Website screenshot analysis" },
+    { symbol: "📱", title: "Android app-file inspection" },
+    { symbol: "📄", title: "Downloadable PDF reports" },
     {
-      symbol: "REF",
+      symbol: "🏦",
       title: "Provider references and source-linked scam advisories",
     },
-    { symbol: "MSG", title: "Feedback and scam-report forms" },
-    { symbol: "EXT", title: "Browser extension for supported clicked links" },
+    { symbol: "💬", title: "Feedback and scam-report forms" },
+    { symbol: "🧩", title: "Browser extension for supported clicked links" },
   ];
 
   function openWebsite(path: string) {
@@ -1255,15 +1447,18 @@ function GettingStartedView() {
           advisories, and private feedback or scam-report forms.
         </Text>
         {[
-          { label: "About UPI Shield", path: "/about" },
-          { label: "Scam advisories", path: "/alerts" },
-          { label: "Feedback and scam reports", path: "/community" },
+          { icon: "🛡️", label: "About UPI Shield", path: "/about" },
+          { icon: "⚠️", label: "Scam advisories", path: "/alerts" },
+          { icon: "💬", label: "Feedback and scam reports", path: "/community" },
         ].map((item) => (
           <Pressable
             key={item.path}
             style={[styles.button, styles.buttonSecondary]}
             onPress={() => openWebsite(item.path)}
           >
+            <Text style={styles.websiteLinkIcon} accessibilityElementsHidden>
+              {item.icon}
+            </Text>
             <Text style={[styles.buttonText, styles.buttonSecondaryText]}>
               {item.label}
             </Text>
@@ -1708,11 +1903,30 @@ function Tab({
   onPress: () => void;
 }) {
   return (
-    <Pressable onPress={onPress} style={styles.tab}>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ selected: active }}
+      onPress={onPress}
+      style={[styles.tab, active && styles.tabActive]}
+    >
       <Text style={[styles.tabIcon, active && styles.tabIconActive]}>{icon}</Text>
       <Text style={[styles.tabLabel, active && styles.tabLabelActive]}>{label}</Text>
       {active ? <View style={styles.tabIndicator} /> : null}
     </Pressable>
+  );
+}
+
+function FeatureHeading({ icon, title }: { icon: string; title: string }) {
+  return (
+    <View style={styles.featureHeading}>
+      <View style={styles.featureHeadingIcon}>
+        <Text style={styles.featureHeadingGlyph} accessibilityElementsHidden>
+          {icon}
+        </Text>
+      </View>
+      <Text style={styles.cardTitle}>{title}</Text>
+    </View>
   );
 }
 
@@ -1756,7 +1970,7 @@ const styles = StyleSheet.create({
   },
   loginHero: {
     padding: 22,
-    borderRadius: 8,
+    borderRadius: 20,
     backgroundColor: colors.hero,
   },
   loginBrandRow: { flexDirection: "row", alignItems: "center", gap: 12 },
@@ -1792,7 +2006,7 @@ const styles = StyleSheet.create({
     padding: 20,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 8,
+    borderRadius: 20,
     backgroundColor: colors.panel,
   },
   loginCardKicker: {
@@ -1814,7 +2028,7 @@ const styles = StyleSheet.create({
     padding: 13,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 8,
+    borderRadius: 15,
     backgroundColor: colors.panelAlt,
   },
   header: {
@@ -1851,7 +2065,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 6,
+    borderRadius: 13,
     backgroundColor: colors.panel,
     color: colors.text,
     fontSize: 15,
@@ -1865,7 +2079,7 @@ const styles = StyleSheet.create({
     padding: 17,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 8,
+    borderRadius: 18,
     backgroundColor: colors.panel,
     marginBottom: 2,
   },
@@ -1887,21 +2101,45 @@ const styles = StyleSheet.create({
   },
   featureStepCopy: { flex: 1 },
   featureMark: {
-    minWidth: 46,
-    minHeight: 42,
-    paddingHorizontal: 6,
+    width: 46,
+    height: 46,
+    flexShrink: 0,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
-    borderColor: colors.mint,
-    borderRadius: 4,
+    borderColor: "#45e6d066",
+    borderRadius: 14,
     backgroundColor: colors.infoSurface,
   },
   featureMarkText: {
     color: colors.mint,
-    fontSize: 12,
-    fontWeight: "900",
-    letterSpacing: 0.3,
+    fontSize: 19,
+    fontWeight: "700",
+  },
+  featureHeading: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    marginBottom: 2,
+  },
+  featureHeadingIcon: {
+    width: 44,
+    height: 44,
+    flexShrink: 0,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: "#45e6d066",
+    borderRadius: 14,
+    backgroundColor: colors.infoSurface,
+  },
+  featureHeadingGlyph: { color: colors.mint, fontSize: 19 },
+  websiteLinkIcon: {
+    width: 28,
+    marginRight: 8,
+    color: colors.mint,
+    fontSize: 17,
+    textAlign: "center",
   },
   websiteFeatureTitle: {
     flex: 1,
@@ -1951,7 +2189,7 @@ const styles = StyleSheet.create({
     padding: 20,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 8,
+    borderRadius: 18,
     backgroundColor: colors.panelAlt,
   },
   welcomeKicker: { color: colors.mint, fontWeight: "900", letterSpacing: 1.3, fontSize: 12 },
@@ -1963,7 +2201,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
     padding: 9,
-    borderRadius: 6,
+    borderRadius: 14,
     backgroundColor: colors.panel,
     borderWidth: 1,
     borderColor: colors.border,
@@ -1974,6 +2212,35 @@ const styles = StyleSheet.create({
   warningText: { color: colors.gold },
   rowBetween: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   linkText: { color: colors.mint, fontWeight: "700" },
+  newsMeta: { color: colors.muted, fontSize: 12, lineHeight: 18, marginTop: 8 },
+  newsCard: {
+    overflow: "hidden",
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.panelAlt,
+  },
+  newsImage: { width: "100%", height: 150, backgroundColor: colors.panel },
+  newsArt: {
+    minHeight: 116,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.panel,
+    borderBottomWidth: 1,
+    borderColor: colors.border,
+  },
+  newsArtMark: { color: colors.mint, fontSize: 46, fontWeight: "900" },
+  newsArtLabel: {
+    color: colors.muted,
+    fontSize: 10,
+    fontWeight: "800",
+    letterSpacing: 1.2,
+    marginTop: 2,
+  },
+  newsCopy: { padding: 14 },
+  newsStatus: { color: colors.gold, fontSize: 10, fontWeight: "900", letterSpacing: 1 },
+  newsTitle: { color: colors.text, fontSize: 15, fontWeight: "800", lineHeight: 22, marginTop: 7 },
+  newsLink: { alignSelf: "flex-start", marginTop: 10, paddingVertical: 5 },
   detectionRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -1992,9 +2259,10 @@ const styles = StyleSheet.create({
   button: {
     minHeight: 50,
     marginTop: 14,
+    flexDirection: "row",
     justifyContent: "center",
     alignItems: "center",
-    borderRadius: 6,
+    borderRadius: 13,
     backgroundColor: colors.primary,
   },
   buttonSecondary: { backgroundColor: colors.panelAlt, borderWidth: 1, borderColor: colors.border },
@@ -2006,7 +2274,7 @@ const styles = StyleSheet.create({
     marginTop: 18,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 8,
+    borderRadius: 17,
     backgroundColor: colors.panel,
   },
   reportDanger: { borderColor: colors.dangerBorder, backgroundColor: colors.dangerSurface },
@@ -2016,20 +2284,20 @@ const styles = StyleSheet.create({
   scoreLabel: { color: colors.muted, fontSize: 13, fontWeight: "700", marginTop: 1, marginBottom: 8 },
   signal: { color: colors.text, fontSize: 13, lineHeight: 20, marginTop: 6 },
   reportScope: { color: colors.gold, fontSize: 13, fontWeight: "700", lineHeight: 19, marginTop: 13 },
-  payeeBox: { padding: 11, marginTop: 10, borderRadius: 6, backgroundColor: colors.panelAlt },
+  payeeBox: { padding: 11, marginTop: 10, borderRadius: 12, backgroundColor: colors.panelAlt },
   payeeText: { color: colors.text, fontSize: 13, lineHeight: 20 },
   cameraFrame: {
     height: 310,
     marginTop: 16,
     overflow: "hidden",
-    borderRadius: 8,
+    borderRadius: 18,
     backgroundColor: colors.panelAlt,
   },
   paymentPreview: {
     width: "100%",
     height: 240,
     marginTop: 16,
-    borderRadius: 6,
+    borderRadius: 13,
     backgroundColor: colors.panelAlt,
   },
   tabBar: {
@@ -2044,8 +2312,18 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
     paddingBottom: 6,
   },
-  tab: { minWidth: 76, alignItems: "center", justifyContent: "center", gap: 3 },
-  tabIcon: { color: colors.mint, fontSize: 12, fontWeight: "900", letterSpacing: 0.3 },
+  tab: {
+    minWidth: 82,
+    minHeight: 66,
+    paddingHorizontal: 7,
+    paddingTop: 8,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 3,
+    borderRadius: 14,
+  },
+  tabActive: { backgroundColor: "#c8ff4d12" },
+  tabIcon: { color: colors.mint, fontSize: 18, fontWeight: "800" },
   tabIconActive: { color: colors.primary },
   tabLabel: { color: colors.muted, fontSize: 12, fontWeight: "800" },
   tabLabelActive: { color: colors.primary },

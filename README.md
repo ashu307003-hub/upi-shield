@@ -98,6 +98,11 @@ npm run dev
 
 Open `http://localhost:3000`.
 
+On Windows, keep the repository outside OneDrive-synchronized folders when
+building. OneDrive file placeholders under `frontend/.next` can make Next.js
+fail to remove build output with `EPERM`; move the repository to a local
+non-synced directory before building.
+
 The frontend opens at the sign-in screen. Create an analyst account with a name,
 email address, country-coded mobile number, and password. The account stays
 inactive until its email is confirmed. For local development, SMTP messages are
@@ -207,6 +212,31 @@ Store OAuth secrets only in Render's environment settings, never in source
 control. If the Google OAuth consent screen remains in Testing mode, refresh
 tokens for Gmail scopes can expire after seven days; configure and publish the
 OAuth app as required for ongoing use.
+
+### Scheduled UPI safety news digest
+
+The public Scam advisories page lists source-linked UPI/payment-fraud headlines
+as **unverified reports**, separate from moderator-verified advisories. The
+mobile app exposes the same public feed from its Updates tab and sign-in screen.
+The scheduled importer checks the Reserve Bank of India RSS feed twice daily;
+headlines are linked to their original source and are not presented as
+confirmed scam findings. Confirmed
+newsletter subscribers receive one digest when a scheduled run finds new
+matching stories. Empty digests are not sent.
+
+To enable the schedule, generate a unique random value locally (for example,
+with `python -c "import secrets; print(secrets.token_urlsafe(32))"`), set it as
+`NEWS_REFRESH_TOKEN` on the Render API service, and add the same value as a
+GitHub Actions repository secret named `NEWS_REFRESH_TOKEN`. Never commit or
+paste the value into chat. The `Scheduled UPI safety digest` workflow runs at
+06:00 and 18:00 Asia/Kolkata time (GitHub cron is UTC) and can also be started
+manually from Actions. Scheduled runners can be delayed; the times are targets,
+not a real-time guarantee. The source refresh token is distinct from the Gmail
+OAuth credentials.
+
+Third-party article text and images are not republished. News cards show the
+source headline, attribution, link, and an original UPI Shield illustration.
+Only add publisher images after confirming an explicit reuse/embedding license.
 
 An API success means the mail provider accepted the request; it does not
 guarantee delivery to the inbox. The API logs provider acceptance or delivery
