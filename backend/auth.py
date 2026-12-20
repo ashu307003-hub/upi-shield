@@ -266,6 +266,10 @@ def _send_email(to_email: str, subject: str, body: str) -> None:
             name for name, value in required_settings.items() if not value.strip()
         ]
         if missing_settings:
+            logger.warning(
+                "Gmail API configuration is missing: %s",
+                ", ".join(missing_settings),
+            )
             raise RuntimeError(
                 f"{', '.join(missing_settings)} must be configured"
             )
@@ -310,11 +314,13 @@ def _send_email(to_email: str, subject: str, body: str) -> None:
             )
             if oauth_error_code is not None:
                 detail = f"{detail} ({oauth_error_code})"
+            logger.warning("Gmail OAuth token request failed: %s", detail)
             raise RuntimeError(detail) from error
 
         try:
             token_payload = token_response.json()
         except ValueError as error:
+            logger.warning("Google OAuth token response was not valid JSON")
             raise RuntimeError(
                 "Google OAuth token response was not valid JSON"
             ) from error
@@ -324,6 +330,9 @@ def _send_email(to_email: str, subject: str, body: str) -> None:
             else None
         )
         if not isinstance(access_token, str) or not access_token:
+            logger.warning(
+                "Google OAuth token response did not include an access token"
+            )
             raise RuntimeError(
                 "Google OAuth token response did not include an access token"
             )
@@ -359,10 +368,23 @@ def _send_email(to_email: str, subject: str, body: str) -> None:
                 if status_code is not None
                 else "Gmail API email request failed"
             )
+            logger.warning("%s", detail)
             raise RuntimeError(detail) from error
         return
 
     if not settings.smtp_host or not settings.report_from_email:
+        missing_settings = [
+            name
+            for name, value in (
+                ("SMTP_HOST", settings.smtp_host),
+                ("REPORT_FROM_EMAIL", settings.report_from_email),
+            )
+            if not value
+        ]
+        logger.warning(
+            "SMTP configuration is missing: %s",
+            ", ".join(missing_settings),
+        )
         raise RuntimeError("SMTP_HOST and REPORT_FROM_EMAIL must be configured")
 
     message = EmailMessage()
@@ -372,13 +394,24 @@ def _send_email(to_email: str, subject: str, body: str) -> None:
     message.set_content(body)
 
     client_type = SMTP_SSL if settings.smtp_use_ssl else SMTP
-    with client_type(settings.smtp_host, settings.smtp_port, timeout=15) as client:
-        if settings.smtp_starttls and not settings.smtp_use_ssl:
-            client.starttls()
-        if settings.smtp_username:
-            client.login(settings.smtp_username, settings.smtp_password)
-        client.send_message(message)
-        logger.info("SMTP server accepted email request")
+    try:
+        with client_type(settings.smtp_host, settings.smtp_port, timeout=15) as client:
+            if settings.smtp_starttls and not settings.smtp_use_ssl:
+                client.starttls()
+            if settings.smtp_username:
+                client.login(settings.smtp_username, settings.smtp_password)
+            client.send_message(message)
+            logger.info("SMTP server accepted email request")
+    except (OSError, SMTPException) as error:
+        failure_code = getattr(error, "smtp_code", None)
+        if not isinstance(failure_code, int):
+            failure_code = getattr(error, "errno", None)
+        logger.warning(
+            "SMTP email delivery failed (error_type=%s, error_code=%s)",
+            type(error).__name__,
+            failure_code,
+        )
+        raise
 
 
 async def send_email(to_email: str, subject: str, body: str) -> None:

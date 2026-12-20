@@ -108,6 +108,7 @@ class GmailApiEmailDeliveryTests(unittest.TestCase):
                     response=response,
                 ),
             ),
+            self.assertLogs("backend.auth", level="WARNING") as logs,
         ):
             with self.assertRaisesRegex(
                 RuntimeError,
@@ -116,6 +117,49 @@ class GmailApiEmailDeliveryTests(unittest.TestCase):
                 _send_email("recipient@example.com", "Subject", "Body")
 
         self.assertNotIn(self.settings.gmail_client_secret, str(error.exception))
+        self.assertIn("HTTP 401 (invalid_grant)", logs.output[0])
+        self.assertNotIn(self.settings.gmail_client_secret, logs.output[0])
+        self.assertNotIn("recipient@example.com", logs.output[0])
+
+    def test_reports_gmail_api_http_status_without_exposing_email_data(self):
+        token_response = Mock()
+        token_response.json.return_value = {"access_token": "test-access-token"}
+        response = httpx.Response(
+            403,
+            json={"error": self.settings.gmail_client_secret},
+            request=httpx.Request(
+                "POST",
+                "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
+            ),
+        )
+        with (
+            patch("backend.auth.get_settings", return_value=self.settings),
+            patch(
+                "backend.auth.httpx.post",
+                side_effect=[
+                    token_response,
+                    httpx.HTTPStatusError(
+                        "forbidden",
+                        request=response.request,
+                        response=response,
+                    ),
+                ],
+            ),
+            self.assertLogs("backend.auth", level="WARNING") as logs,
+        ):
+            with self.assertRaisesRegex(
+                RuntimeError,
+                "Gmail API email request returned HTTP 403",
+            ):
+                _send_email(
+                    "recipient@example.com",
+                    "Subject",
+                    "Body",
+                )
+
+        self.assertIn("Gmail API email request returned HTTP 403", logs.output[0])
+        self.assertNotIn(self.settings.gmail_client_secret, logs.output[0])
+        self.assertNotIn("recipient@example.com", logs.output[0])
 
     def test_smtp_provider_remains_supported(self):
         self.settings.email_provider = "smtp"
